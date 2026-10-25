@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QueryGuard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <link rel="stylesheet" href="/static/css/queryguard.css">
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    html, body { height: 100%; overflow: hidden; }
+
+    /* ── Layout ── */
+    .app-shell {
+      display: flex; height: 100vh; position: relative;
+    }
+
+    /* ════════════════════
+       SIDEBAR
+    ════════════════════ */
+    .sidebar {
+      width: 260px; flex-shrink: 0;
+      background: var(--bg-deep);
+      border-right: 1px solid var(--glass-border);
+      display: flex; flex-direction: column;
+      transition: var(--transition-slow);
+      position: relative; z-index: 10;
+    }
+    .sidebar.collapsed { width: 0; overflow: hidden; border: none; }
+
+    .sidebar-header {
+      padding: 18px 16px 14px;
+      border-bottom: 1px solid var(--glass-border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+
+    .new-chat-btn {
+      width: 100%; display: flex; align-items: center; gap: 10px;
+      padding: 10px 14px; margin: 12px 16px; margin-bottom: 0;
+      width: calc(100% - 32px);
+      background: rgba(124,58,237,0.12); border: 1px solid rgba(124,58,237,0.25);
+      border-radius: var(--radius-md); color: var(--primary-light);
+      font-size: 13px; font-weight: 500; cursor: pointer;
+      transition: var(--transition);
+    }
+    .new-chat-btn:hover { background: rgba(124,58,237,0.2); border-color: var(--primary); }
+
+    .history-section { flex: 1; overflow-y: auto; padding: 10px 8px; }
+    .history-label {
+      font-size: 10px; font-weight: 600; color: var(--text-muted);
+      letter-spacing: .1em; text-transform: uppercase;
+      padding: 8px 8px 6px; display: block;
+    }
+    .history-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 9px 10px; border-radius: var(--radius-md);
+      cursor: pointer; transition: var(--transition);
+      color: var(--text-secondary); font-size: 12px;
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    }
+    .history-item:hover { background: var(--bg-elevated); color: var(--text-primary); }
+    .history-item.active { background: rgba(124,58,237,0.12); color: var(--primary-light); }
+    .history-item i { color: var(--text-muted); font-size: 11px; flex-shrink: 0; }
+
+    .sidebar-footer {
+      border-top: 1px solid var(--glass-border);
+      padding: 12px;
+    }
+    .user-card {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: var(--radius-md);
+      transition: var(--transition); cursor: pointer;
+    }
+    .user-card:hover { background: var(--bg-elevated); }
+    .user-avatar {
+      width: 32px; height: 32px; border-radius: 10px;
+      background: var(--gradient-brand); display: flex; align-items: center;
+      justify-content: center; font-size: 13px; font-weight: 700; color: white;
+      flex-shrink: 0;
+    }
+    .user-info { flex: 1; overflow: hidden; }
+    .user-name { font-size: 12px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .user-role { font-size: 10px; color: var(--text-muted); }
+    .sidebar-actions { display: flex; gap: 4px; }
+
+    /* ════════════════════
+       MAIN AREA
+    ════════════════════ */
+    .chat-main {
+      flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative;
+    }
+
+    /* ── Header ── */
+    .chat-header {
+      height: 60px; flex-shrink: 0;
+      background: rgba(6,8,15,0.8);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--glass-border);
+      display: flex; align-items: center; padding: 0 20px; gap: 12px;
+      position: sticky; top: 0; z-index: 5;
+    }
+    .sidebar-toggle {
+      width: 34px; height: 34px; border-radius: 8px;
+      background: var(--glass); border: 1px solid var(--glass-border);
+      color: var(--text-secondary); cursor: pointer; font-size: 14px;
+      display: flex; align-items: center; justify-content: center;
+      transition: var(--transition); flex-shrink: 0;
+    }
+    .sidebar-toggle:hover { background: var(--bg-elevated); color: var(--text-primary); }
+    .header-bot-info { display: flex; align-items: center; gap: 10px; flex: 1; }
+    .bot-avatar {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: var(--gradient-brand);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 12px var(--primary-glow); flex-shrink: 0; position: relative;
+    }
+    .bot-avatar::after {
+      content: '';
+      position: absolute; bottom: -1px; right: -1px;
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--success); border: 2px solid var(--bg-void);
+    }
+    .bot-avatar i { font-size: 16px; color: white; }
+    .bot-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+    .bot-status { font-size: 11px; color: var(--success); display: flex; align-items: center; gap: 4px; }
+    .header-actions { display: flex; gap: 8px; }
+
+    /* ── Messages Area ── */
+    .messages-area {
+      flex: 1; overflow-y: auto; padding: 24px 20px;
+      display: flex; flex-direction: column; gap: 20px;
+    }
+
+    /* Welcome screen */
+    .welcome-screen {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 20px; padding: 40px 20px; text-align: center;
+    }
+    .welcome-logo {
+      width: 72px; height: 72px; background: var(--gradient-brand);
+      border-radius: 22px; display: flex; align-items: center; justify-content: center;
+      font-size: 28px; font-weight: 900; color: white; letter-spacing: -1px;
+      box-shadow: var(--shadow-glow-primary);
+      animation: pulse-glow 3s ease-in-out infinite;
+    }
+    @keyframes pulse-glow {
+      0%,100% { box-shadow: 0 0 20px var(--primary-glow), 0 0 40px rgba(124,58,237,0.1); }
+      50%      { box-shadow: 0 0 40px var(--primary-glow), 0 0 80px rgba(124,58,237,0.2); }
+    }
+    .welcome-title { font-size: 26px; font-weight: 700; }
+    .welcome-sub { font-size: 14px; color: var(--text-muted); max-width: 380px; line-height: 1.7; }
+    .suggestions-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 560px; }
+    .suggestion-card {
+      background: var(--glass); border: 1px solid var(--glass-border);
+      border-radius: var(--radius-md); padding: 14px;
+      cursor: pointer; transition: var(--transition); text-align: left;
+    }
+    .suggestion-card:hover { background: var(--bg-elevated); border-color: var(--primary); transform: translateY(-2px); }
+    .suggestion-card .sug-icon { font-size: 18px; margin-bottom: 8px; }
+    .suggestion-card .sug-title { font-size: 12px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px; }
+    .suggestion-card .sug-text { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
+
+    /* ── Message bubbles ── */
+    .msg-row {
+      display: flex; gap: 10px; align-items: flex-end;
+      animation: fadeUp 0.35s cubic-bezier(0.4,0,0.2,1) both;
+    }
+    .msg-row.user-row { flex-direction: row-reverse; }
+
+    .msg-avatar {
+      width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 700; background: var(--gradient-brand); color: white;
+    }
+    .msg-avatar.bot-av { background: var(--bg-elevated); border: 1px solid var(--glass-border); }
+    .msg-avatar.bot-av i { color: var(--primary-light); font-size: 14px; }
+
+    .msg-content { max-width: 70%; display: flex; flex-direction: column; gap: 4px; }
+    .msg-row.user-row .msg-content { align-items: flex-end; }
+
+    .msg-sender { font-size: 10px; font-weight: 600; color: var(--text-muted); letter-spacing: .04em; padding: 0 4px; }
+
+    .msg-bubble {
+      padding: 12px 16px; border-radius: 16px;
+      font-size: 14px; line-height: 1.6; word-break: break-word;
+    }
+
+    /* User bubble */
+    .user-bubble {
+      background: var(--gradient-brand);
+      color: white;
+      border-bottom-right-radius: 4px;
+      box-shadow: 0 4px 16px var(--primary-glow);
+    }
+
+    /* Bot bubble */
+    .bot-bubble {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border: 1px solid var(--glass-border);
+      border-bottom-left-radius: 4px;
+    }
+    .bot-bubble h1,.bot-bubble h2,.bot-bubble h3 { font-weight: 700; color: var(--text-primary); margin: 8px 0 4px; }
+    .bot-bubble h2 { font-size: 15px; }
+    .bot-bubble h3 { font-size: 13px; }
+    .bot-bubble p { margin-bottom: 6px; }
+    .bot-bubble ul,.bot-bubble ol { padding-left: 18px; margin-bottom: 6px; }
+    .bot-bubble li { margin-bottom: 3px; }
+    .bot-bubble pre { background: var(--bg-void); border: 1px solid var(--glass-border); border-radius: 8px; padding: 10px 14px; overflow-x: auto; margin: 8px 0; }
+    .bot-bubble code { font-family: 'Fira Code', 'Cascadia Code', monospace; font-size: 12px; background: var(--bg-void); padding: 2px 6px; border-radius: 4px; }
+    .bot-bubble pre code { background: none; padding: 0; }
+    .bot-bubble strong { color: var(--primary-light); }
+
+    /* Error bubble */
+    .error-bubble {
+      background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.25);
+      color: #fca5a5; border-radius: 12px; padding: 12px 16px; font-size: 13px;
+      display: flex; align-items: center; gap: 8px;
+    }
+
+    .msg-time { font-size: 10px; color: var(--text-muted); padding: 0 4px; }
+
+    /* Typing indicator row */
+    .typing-row {
+      display: flex; gap: 10px; align-items: flex-end;
+      animation: fadeIn 0.3s ease both;
+    }
+    .typing-bubble {
+      background: var(--bg-surface); border: 1px solid var(--glass-border);
+      border-radius: 16px; border-bottom-left-radius: 4px;
+      padding: 14px 18px;
+    }
+
+    /* ── Input Area ── */
+    .input-wrapper {
+      padding: 16px 20px 20px;
+      background: linear-gradient(to top, var(--bg-void) 60%, transparent);
+    }
+    .input-bar {
+      background: var(--bg-surface);
+      border: 1px solid var(--glass-border);
+      border-radius: 18px;
+      padding: 10px 12px;
+      display: flex; align-items: flex-end; gap: 8px;
+      transition: var(--transition);
+    }
+    .input-bar:focus-within {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-glow);
+    }
+    #questionInput {
+      flex: 1; background: none; border: none; outline: none;
+      color: var(--text-primary); font-size: 14px; font-family: inherit;
+      resize: none; line-height: 1.5; max-height: 140px; min-height: 24px;
+      padding: 4px 0;
+    }
+    #questionInput::placeholder { color: var(--text-muted); }
+    .input-actions { display: flex; align-items: center; gap: 6px; padding-bottom: 2px; flex-shrink: 0; }
+    .send-btn {
+      width: 38px; height: 38px; border-radius: 12px;
+      background: var(--gradient-brand); border: none;
+      color: white; font-size: 15px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: var(--transition); flex-shrink: 0;
+      box-shadow: 0 2px 12px var(--primary-glow);
+    }
+    .send-btn:hover { transform: scale(1.05); box-shadow: 0 4px 20px var(--primary-glow); }
+    .send-btn:disabled { opacity: .4; pointer-events: none; }
+    .input-hint {
+      text-align: center; font-size: 11px; color: var(--text-muted); margin-top: 8px;
+    }
+    kbd {
+      background: var(--bg-elevated); border: 1px solid var(--glass-border);
+      border-radius: 4px; padding: 1px 5px; font-size: 10px; font-family: inherit;
+    }
+
+    /* ── Mobile ── */
+    @media (max-width: 768px) {
+      .sidebar { position: fixed; top: 0; bottom: 0; left: 0; z-index: 100; width: 260px; transform: translateX(-100%); }
+      .sidebar.mobile-open { transform: translateX(0); }
+      .sidebar.collapsed { transform: translateX(-100%); width: 260px; overflow: visible; }
+      .suggestions-grid { grid-template-columns: 1fr; }
+      .msg-content { max-width: 85%; }
+      .mobile-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 99; }
+      .mobile-overlay.show { display: block; }
+    }
+
+    /* Highlight user choice in select */
+    select.qg-input { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%2364748b' viewBox='0 0 16 16'%3E%3Cpath d='M7.247 11.14L2.451 5.658C1.885 5.013 2.345 4 3.204 4h9.592a1 1 0 0 1 .753 1.659l-4.796 5.48a1 1 0 0 1-1.506 0z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 34px; }
+  </style>
+</head>
+<body>
+<div class="bg-orbs"></div>
+<div class="bg-grid"></div>
+<div class="mobile-overlay" id="mobileOverlay" onclick="closeSidebar()"></div>
+
+<div class="app-shell">
+
+  <!-- ═══════════════════ SIDEBAR ═══════════════════ -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="qg-logo">
+        <div class="qg-logo-icon" style="width:32px;height:32px;font-size:13px;border-radius:8px">QG</div>
+        <div class="qg-logo-text">
+          <div class="qg-logo-name" style="font-size:13px">QueryGuard</div>
+        </div>
+      </div>
+      <button class="btn-icon" onclick="newConversation()" title="Nouvelle conversation">
+        <i class="fas fa-pen-to-square"></i>
+      </button>
+    </div>
+
+    <button class="new-chat-btn" onclick="newConversation()">
+      <i class="fas fa-plus"></i> Nouvelle conversation
+    </button>
+
+    <div class="history-section" id="historySection">
+      <span class="history-label">Aujourd'hui</span>
+      <!-- Dynamically populated -->
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="user-card" id="userCard">
+        <div class="user-avatar" id="userAvatarSidebar">
+          {{ user.name[0]|upper if user and user.name else 'U' }}
+        </div>
+        <div class="user-info">
+          <div class="user-name">{{ user.name if user else 'Utilisateur' }}</div>
+          <div class="user-role">
+            <span class="qg-badge qg-badge-purple" style="font-size:9px;padding:1px 6px">
+              {{ user.role if user else 'worker' }}
+            </span>
+          </div>
+        </div>
+        <div class="sidebar-actions">
+          {% if user and user.is_admin %}
+          <a href="/admin" class="btn-icon" title="Administration" style="text-decoration:none">
+            <i class="fas fa-chart-pie"></i>
+          </a>
+          {% endif %}
+          <a href="/logout" class="btn-icon" title="Déconnexion" style="text-decoration:none">
+            <i class="fas fa-sign-out-alt"></i>
+          </a>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ═══════════════════ MAIN ═══════════════════ -->
+  <div class="chat-main">
+
+    <!-- Header -->
+    <header class="chat-header">
+      <button class="sidebar-toggle" id="sidebarToggle" onclick="toggleSidebar()">
+        <i class="fas fa-bars"></i>
+      </button>
+
+      <div class="header-bot-info">
+        <div class="bot-avatar">
+          <i class="fas fa-robot"></i>
+        </div>
+        <div>
+          <div class="bot-title">QueryGuard</div>
+          <div class="bot-status"><span class="status-dot" style="width:6px;height:6px"></span> En ligne · Assistant Odoo</div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button class="btn-icon" title="Effacer la conversation" onclick="clearChat()">
+          <i class="fas fa-trash-can"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Messages -->
+    <div class="messages-area" id="messagesArea">
+
+      <!-- Welcome -->
+      <div class="welcome-screen" id="welcomeScreen">
+        <div class="welcome-logo anim-scale-in">QG</div>
+        <div class="anim-fade-up delay-1">
+          <div class="welcome-title">
+            Bonjour, <span class="text-gradient">{{ user.name.split()[0] if user and user.name else 'cher utilisateur' }}</span> 👋
+          </div>
+        </div>
+        <div class="welcome-sub anim-fade-up delay-2">
+          Je suis votre assistant intelligent connecté à Odoo.<br>
+          Posez-moi n'importe quelle question sur vos données d'entreprise.
+        </div>
+        <div class="suggestions-grid anim-fade-up delay-3">
+          <div class="suggestion-card" onclick="useSuggestion('Combien de commandes avons-nous ce mois-ci ?')">
+            <div class="sug-icon">📦</div>
+            <div class="sug-title">Commandes du mois</div>
+            <div class="sug-text">Combien de commandes avons-nous ce mois-ci ?</div>
+          </div>
+          <div class="suggestion-card" onclick="useSuggestion('Liste les 10 meilleurs clients par chiffre d\'affaires')">
+            <div class="sug-icon">🏆</div>
+            <div class="sug-title">Top clients</div>
+            <div class="sug-text">Liste les 10 meilleurs clients par CA</div>
+          </div>
+          <div class="suggestion-card" onclick="useSuggestion('Quel est le stock disponible des produits ?')">
+            <div class="sug-icon">🏭</div>
+            <div class="sug-title">État du stock</div>
+            <div class="sug-text">Quel est le stock disponible des produits ?</div>
+          </div>
+          <div class="suggestion-card" onclick="useSuggestion('Quels sont mes congés restants ?')">
+            <div class="sug-icon">🌴</div>
+            <div class="sug-title">Mes congés</div>
+            <div class="sug-text">Quels sont mes congés restants ?</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Input Area -->
+    <div class="input-wrapper">
+      <div class="input-bar">
+        <button class="btn-icon" id="attachBtn" title="Pièce jointe" style="display:none">
+          <i class="fas fa-paperclip"></i>
+        </button>
+        <textarea
+          id="questionInput"
+          placeholder="Posez votre question à QueryGuard…"
+          rows="1"
+          maxlength="2000"
+        ></textarea>
+        <div class="input-actions">
+          <button class="btn-icon" id="micBtn" title="Dictée vocale" onclick="startVoice()" style="display:none">
+            <i class="fas fa-microphone"></i>
+          </button>
+          <button class="send-btn" id="sendBtn" title="Envoyer (Entrée)">
+            <i class="fas fa-paper-plane"></i>
+          </button>
+        </div>
+      </div>
+      <div class="input-hint">
+        <kbd>Entrée</kbd> pour envoyer · <kbd>Maj+Entrée</kbd> pour un saut de ligne
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════
+//   QueryGuard — Chat Logic
+// ═══════════════════════════════════════════════
+
+const messagesArea = document.getElementById('messagesArea');
+const welcomeScreen = document.getElementById('welcomeScreen');
+const questionInput = document.getElementById('questionInput');
+const sendBtn = document.getElementById('sendBtn');
+const historySection = document.getElementById('historySection');
+
+let conversationHistory = [];
+let historyItems = [];
+let currentSessionId = Date.now().toString();
+
+// ── Sidebar ──
+function toggleSidebar() {
+  const sb = document.getElementById('sidebar');
+  const isMobile = window.innerWidth <= 768;
+  if (isMobile) {
+    sb.classList.toggle('mobile-open');
+    document.getElementById('mobileOverlay').classList.toggle('show', sb.classList.contains('mobile-open'));
+  } else {
+    sb.classList.toggle('collapsed');
+  }
+}
+function closeSidebar() {
+  document.getElementById('sidebar').classList.remove('mobile-open');
+  document.getElementById('mobileOverlay').classList.remove('show');
+}
+
+// ── Textarea auto-resize ──
+questionInput.addEventListener('input', function() {
+  this.style.height = 'auto';
+  this.style.height = Math.min(this.scrollHeight, 140) + 'px';
+});
+
+// ── Keyboard shortcuts ──
+questionInput.addEventListener('keydown', function(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+});
+sendBtn.addEventListener('click', sendMessage);
+
+// ── Suggestion chips ──
+function useSuggestion(text) {
+  questionInput.value = text;
+  questionInput.dispatchEvent(new Event('input'));
+  questionInput.focus();
+  sendMessage();
+}
+
+// ── New conversation ──
+function newConversation() {
+  if (conversationHistory.length > 0) {
+    // Save current to history sidebar
+    const preview = conversationHistory[0]?.text?.slice(0, 40) + '…' || 'Conversation';
+    addHistoryItem(preview, currentSessionId);
+  }
+  conversationHistory = [];
+  currentSessionId = Date.now().toString();
+
+  // Remove all message rows (not welcome)
+  messagesArea.querySelectorAll('.msg-row, .typing-row').forEach(el => el.remove());
+  welcomeScreen.style.display = '';
+}
+
+function addHistoryItem(label, sessionId) {
+  const div = document.createElement('div');
+  div.className = 'history-item';
+  div.dataset.sessionId = sessionId;
+  div.innerHTML = `<i class="fas fa-message"></i><span style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(label)}</span>`;
+  div.addEventListener('click', () => { /* future: load session */ });
+  historySection.appendChild(div);
+  historyItems.push({ sessionId, label });
+}
+
+// ── Clear ──
+function clearChat() {
+  newConversation();
+}
+
+// ── Time format ──
+function now() {
+  return new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+}
+
+// ── Append message ──
+function appendMessage(text, role, isError = false) {
+  welcomeScreen.style.display = 'none';
+
+  const row = document.createElement('div');
+  row.className = `msg-row ${role === 'user' ? 'user-row' : ''}`;
+
+  const initial = role === 'user'
+    ? ('{{ user.name[0]|upper if user and user.name else "U" }}')
+    : '';
+
+  const avatarHtml = role === 'user'
+    ? `<div class="msg-avatar">${initial}</div>`
+    : `<div class="msg-avatar bot-av"><i class="fas fa-robot"></i></div>`;
+
+  const senderName = role === 'user'
+    ? '{{ user.name.split()[0] if user and user.name else "Vous" }}'
+    : 'QueryGuard';
+
+  let bubbleHtml;
+  if (isError) {
+    bubbleHtml = `<div class="error-bubble"><i class="fas fa-triangle-exclamation"></i>${esc(text)}</div>`;
+  } else if (role === 'user') {
+    bubbleHtml = `<div class="msg-bubble user-bubble">${esc(text).replace(/\n/g,'<br>')}</div>`;
+  } else {
+    bubbleHtml = `<div class="msg-bubble bot-bubble">${marked.parse(text)}</div>`;
+  }
+
+  row.innerHTML = `
+    ${avatarHtml}
+    <div class="msg-content">
+      <div class="msg-sender">${senderName}</div>
+      ${bubbleHtml}
+      <div class="msg-time">${now()}</div>
+    </div>
+  `;
+
+  messagesArea.appendChild(row);
+  scrollBottom();
+
+  conversationHistory.push({ role, text });
+}
+
+// ── Typing indicator ──
+function showTyping() {
+  const row = document.createElement('div');
+  row.className = 'typing-row';
+  row.id = 'typingRow';
+  row.innerHTML = `
+    <div class="msg-avatar bot-av"><i class="fas fa-robot"></i></div>
+    <div class="typing-bubble">
+      <div class="typing-dots">
+        <div class="typing-dot"></div>
+        <div class="typing-dot"></div>
+        <div class="typing-dot"></div>
+      </div>
+    </div>
+  `;
+  messagesArea.appendChild(row);
+  scrollBottom();
+}
+function hideTyping() {
+  const el = document.getElementById('typingRow');
+  if (el) el.remove();
+}
+
+// ── Send ──
+async function sendMessage() {
+  const text = questionInput.value.trim();
+  if (!text || sendBtn.disabled) return;
+
+  appendMessage(text, 'user');
+  questionInput.value = '';
+  questionInput.style.height = 'auto';
+
+  sendBtn.disabled = true;
+  sendBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+  showTyping();
+
+  try {
+    const fd = new FormData();
+    fd.append('question', text);
+
+    const res = await fetch('/chat', { method: 'POST', body: fd, credentials: 'include' });
+    const data = await res.json();
+
+    hideTyping();
+
+    if (data.success) {
+      appendMessage(data.response || 'Désolé, je n\'ai pas de réponse à cela.', 'bot');
+    } else {
+      appendMessage(data.error || 'Une erreur s\'est produite.', 'bot', true);
+    }
+  } catch (err) {
+    hideTyping();
+    appendMessage('Erreur de connexion. Réessayez.', 'bot', true);
+  } finally {
+    sendBtn.disabled = false;
+    sendBtn.innerHTML = '<i class="fas fa-paper-plane"></i>';
+    questionInput.focus();
+  }
+}
+
+// ── Utils ──
+function scrollBottom() {
+  messagesArea.scrollTo({ top: messagesArea.scrollHeight, behavior: 'smooth' });
+}
+function esc(s) {
+  return (s||'').toString()
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Voice (show mic if supported) ──
+function startVoice() {
+  if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) return;
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const rec = new SpeechRec();
+  rec.lang = 'fr-FR'; rec.continuous = false; rec.interimResults = false;
+  const mic = document.getElementById('micBtn');
+  mic.style.color = 'var(--danger)';
+  rec.start();
+  rec.onresult = (e) => {
+    questionInput.value = e.results[0][0].transcript;
+    questionInput.dispatchEvent(new Event('input'));
+    mic.style.color = '';
+  };
+  rec.onerror = () => { mic.style.color = ''; };
+  rec.onend   = () => { mic.style.color = ''; };
+}
+
+// Show mic/attach if supported
+if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+  document.getElementById('micBtn').style.display = 'flex';
+}
+
+// Focus input on load
+questionInput.focus();
+</script>
+</body>
+</html>

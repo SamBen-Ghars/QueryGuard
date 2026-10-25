@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QueryGuard — Connexion</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <link rel="stylesheet" href="/static/css/queryguard.css">
+  <style>
+    html, body { height: 100%; }
+    body {
+      display: flex; align-items: center; justify-content: center;
+      min-height: 100vh; padding: 20px;
+    }
+    .login-wrap {
+      width: 100%; max-width: 420px; position: relative; z-index: 1;
+    }
+    .login-card {
+      padding: 40px 36px; position: relative; overflow: hidden;
+    }
+    /* Accent line top */
+    .login-card::before {
+      content: '';
+      position: absolute; top: 0; left: 0; right: 0; height: 2px;
+      background: var(--gradient-brand);
+    }
+    /* Glow behind card */
+    .login-card::after {
+      content: '';
+      position: absolute; inset: -1px; border-radius: var(--radius-xl);
+      background: var(--gradient-brand);
+      opacity: 0.06; z-index: -1; filter: blur(20px);
+      pointer-events: none;
+    }
+    .header-section { text-align: center; margin-bottom: 32px; }
+    .logo-wrap {
+      width: 64px; height: 64px; margin: 0 auto 16px;
+      background: var(--gradient-brand);
+      border-radius: 18px;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: var(--shadow-glow-primary);
+      position: relative;
+    }
+    .logo-wrap::before {
+      content: '';
+      position: absolute; inset: -3px; border-radius: 21px;
+      background: var(--gradient-brand);
+      opacity: 0.3; filter: blur(8px); z-index: -1;
+    }
+    .logo-letters {
+      font-size: 22px; font-weight: 900; color: white; letter-spacing: -1px;
+    }
+    .app-name {
+      font-size: 22px; font-weight: 700; color: var(--text-primary); margin-bottom: 4px;
+    }
+    .app-sub {
+      font-size: 13px; color: var(--text-muted);
+    }
+    .field-group { margin-bottom: 16px; }
+    .field-label { font-size: 12px; font-weight: 600; color: var(--text-secondary); letter-spacing: .05em; text-transform: uppercase; margin-bottom: 8px; display: block; }
+    .field-wrap { position: relative; }
+    .field-icon {
+      position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+      color: var(--text-muted); font-size: 14px; pointer-events: none;
+    }
+    .qg-input.with-icon { padding-left: 42px; }
+    .field-wrap .toggle-pw {
+      position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
+      color: var(--text-muted); cursor: pointer; font-size: 14px; transition: var(--transition);
+    }
+    .field-wrap .toggle-pw:hover { color: var(--primary-light); }
+    .forgot-link {
+      display: block; text-align: right; font-size: 12px;
+      color: var(--text-muted); margin-top: 8px; text-decoration: none; transition: var(--transition);
+    }
+    .forgot-link:hover { color: var(--primary-light); }
+    .btn-brand { width: 100%; justify-content: center; padding: 14px; font-size: 15px; border-radius: var(--radius-md); margin-top: 8px; }
+    .spinner { display: none; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin .6s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .register-link { text-align: center; margin-top: 24px; font-size: 13px; color: var(--text-muted); }
+    .register-link a { color: var(--primary-light); font-weight: 600; text-decoration: none; transition: var(--transition); }
+    .register-link a:hover { color: var(--cyan); }
+    .bottom-badge {
+      margin-top: 28px; text-align: center;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      font-size: 11px; color: var(--text-muted);
+    }
+    {% if error %}
+    .qg-alert { display: flex; }
+    {% endif %}
+  </style>
+</head>
+<body>
+  <div class="bg-orbs"></div>
+  <div class="bg-grid"></div>
+
+  <div class="login-wrap">
+    <div class="glass-card login-card anim-scale-in">
+
+      <!-- Header -->
+      <div class="header-section anim-fade-up">
+        <div class="logo-wrap">
+          <span class="logo-letters">QG</span>
+        </div>
+        <div class="app-name">QueryGuard</div>
+        <div class="app-sub">Assistant intelligent d'entreprise</div>
+      </div>
+
+      <!-- Error -->
+      {% if error %}
+      <div class="qg-alert qg-alert-error anim-fade-up delay-1" style="margin-bottom:16px">
+        <i class="fas fa-circle-exclamation"></i> {{ error }}
+      </div>
+      {% endif %}
+
+      <!-- Form -->
+      <form id="loginForm" method="post" action="/login">
+        <div class="field-group anim-fade-up delay-1">
+          <label class="field-label">Adresse email</label>
+          <div class="field-wrap">
+            <i class="fas fa-envelope field-icon"></i>
+            <input type="email" name="email" class="qg-input with-icon" placeholder="votre@email.com" required autocomplete="email">
+          </div>
+        </div>
+
+        <div class="field-group anim-fade-up delay-2">
+          <label class="field-label">Mot de passe</label>
+          <div class="field-wrap">
+            <i class="fas fa-lock field-icon"></i>
+            <input type="password" id="pw" name="password" class="qg-input with-icon" placeholder="••••••••••" required autocomplete="current-password" style="padding-right:44px">
+            <i class="fas fa-eye toggle-pw" id="togglePw"></i>
+          </div>
+          <a href="#" class="forgot-link">Mot de passe oublié ?</a>
+        </div>
+
+        <button type="submit" class="btn-brand anim-fade-up delay-3" id="submitBtn">
+          <span id="btnText">Se connecter</span>
+          <div class="spinner" id="btnSpinner"></div>
+          <i class="fas fa-arrow-right" id="btnArrow"></i>
+        </button>
+      </form>
+
+      <div class="qg-divider anim-fade-up delay-4" style="margin:24px 0">ou</div>
+
+      <div class="register-link anim-fade-up delay-4">
+        Pas encore de compte ?
+        <a href="/register">Créer un compte</a>
+      </div>
+    </div>
+
+    <!-- Bottom trust badge -->
+    <div class="bottom-badge anim-fade-in" style="animation-delay:.6s">
+      <span class="status-dot"></span>
+      QueryGuard · Connexion sécurisée
+    </div>
+  </div>
+
+  <script>
+    // Toggle password visibility
+    document.getElementById('togglePw').addEventListener('click', function() {
+      const pw = document.getElementById('pw');
+      const isHidden = pw.type === 'password';
+      pw.type = isHidden ? 'text' : 'password';
+      this.className = isHidden ? 'fas fa-eye-slash toggle-pw' : 'fas fa-eye toggle-pw';
+    });
+
+    // Submit with loading state
+    document.getElementById('loginForm').addEventListener('submit', async function(e) {
+      e.preventDefault();
+      const btn = document.getElementById('submitBtn');
+      const spinner = document.getElementById('btnSpinner');
+      const arrow = document.getElementById('btnArrow');
+      const text = document.getElementById('btnText');
+
+      btn.disabled = true;
+      text.textContent = 'Connexion…';
+      spinner.style.display = 'block';
+      arrow.style.display = 'none';
+
+      try {
+        const fd = new FormData(this);
+        const res = await fetch('/login', { method: 'POST', body: fd });
+        if (res.ok) {
+          const data = await res.json();
+          text.textContent = 'Redirection…';
+          window.location.href = data.is_admin ? '/admin' : '/chat';
+        } else {
+          window.location.reload();
+        }
+      } catch {
+        window.location.reload();
+      }
+    });
+  </script>
+</body>
+</html>

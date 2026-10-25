@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QueryGuard — Inscription</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <link rel="stylesheet" href="/static/css/queryguard.css">
+  <style>
+    html, body { height: 100%; }
+    body { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; }
+    .reg-wrap { width: 100%; max-width: 460px; position: relative; z-index: 1; }
+    .reg-card {
+      padding: 36px; position: relative; overflow: hidden;
+    }
+    .reg-card::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+      background: var(--gradient-brand);
+    }
+    .header-section { text-align: center; margin-bottom: 28px; }
+    .logo-wrap {
+      width: 56px; height: 56px; margin: 0 auto 14px;
+      background: var(--gradient-brand); border-radius: 16px;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: var(--shadow-glow-primary);
+    }
+    .logo-letters { font-size: 18px; font-weight: 900; color: white; letter-spacing: -1px; }
+    .app-name { font-size: 20px; font-weight: 700; color: var(--text-primary); margin-bottom: 4px; }
+    .app-sub { font-size: 12px; color: var(--text-muted); }
+    .field-group { margin-bottom: 14px; }
+    .field-label { font-size: 11px; font-weight: 600; color: var(--text-secondary); letter-spacing: .06em; text-transform: uppercase; margin-bottom: 7px; display: block; }
+    .field-wrap { position: relative; }
+    .field-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 13px; pointer-events: none; }
+    .qg-input.with-icon { padding-left: 40px; }
+    .toggle-pw { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--text-muted); cursor: pointer; font-size: 13px; transition: var(--transition); }
+    .toggle-pw:hover { color: var(--primary-light); }
+    .role-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .role-option { display: none; }
+    .role-label {
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      padding: 10px 8px; border-radius: var(--radius-md); cursor: pointer;
+      border: 1px solid var(--glass-border); background: var(--glass);
+      color: var(--text-muted); font-size: 11px; font-weight: 500; text-align: center;
+      transition: var(--transition);
+    }
+    .role-label i { font-size: 16px; }
+    .role-option:checked + .role-label {
+      border-color: var(--primary); background: rgba(124,58,237,0.12);
+      color: var(--primary-light); box-shadow: 0 0 0 2px var(--primary-glow);
+    }
+    .btn-brand { width: 100%; justify-content: center; padding: 13px; font-size: 14px; border-radius: var(--radius-md); margin-top: 6px; }
+    .spinner { display: none; width: 15px; height: 15px; border: 2px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin .6s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .login-link { text-align: center; margin-top: 20px; font-size: 12px; color: var(--text-muted); }
+    .login-link a { color: var(--primary-light); font-weight: 600; text-decoration: none; transition: var(--transition); }
+    .login-link a:hover { color: var(--cyan); }
+    .qg-alert { margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+  <div class="bg-orbs"></div>
+  <div class="bg-grid"></div>
+
+  <div class="reg-wrap">
+    <div class="glass-card reg-card anim-scale-in">
+
+      <div class="header-section anim-fade-up">
+        <div class="logo-wrap">
+          <span class="logo-letters">QG</span>
+        </div>
+        <div class="app-name">Créer un compte</div>
+        <div class="app-sub">Rejoignez QueryGuard</div>
+      </div>
+
+      <div id="alertBox" style="display:none" class="qg-alert qg-alert-error anim-fade-up">
+        <i class="fas fa-circle-exclamation"></i> <span id="alertMsg"></span>
+      </div>
+      <div id="successBox" style="display:none" class="qg-alert qg-alert-success anim-fade-up">
+        <i class="fas fa-circle-check"></i> <span id="successMsg"></span>
+      </div>
+
+      <form id="regForm">
+        <div class="field-group anim-fade-up delay-1">
+          <label class="field-label">Nom complet</label>
+          <div class="field-wrap">
+            <i class="fas fa-user field-icon"></i>
+            <input type="text" id="name" name="name" class="qg-input with-icon" placeholder="Votre nom" required autocomplete="name">
+          </div>
+        </div>
+
+        <div class="field-group anim-fade-up delay-1">
+          <label class="field-label">Adresse email</label>
+          <div class="field-wrap">
+            <i class="fas fa-envelope field-icon"></i>
+            <input type="email" id="email" name="email" class="qg-input with-icon" placeholder="votre@email.com" required autocomplete="email">
+          </div>
+        </div>
+
+        <div class="field-group anim-fade-up delay-2">
+          <label class="field-label">Rôle</label>
+          <div class="role-grid">
+            <div>
+              <input type="radio" name="role" id="r-worker" value="worker" class="role-option" checked>
+              <label for="r-worker" class="role-label">
+                <i class="fas fa-hard-hat"></i> Employé
+              </label>
+            </div>
+            <div>
+              <input type="radio" name="role" id="r-manager" value="manager" class="role-option">
+              <label for="r-manager" class="role-label">
+                <i class="fas fa-user-tie"></i> Manager
+              </label>
+            </div>
+            <div>
+              <input type="radio" name="role" id="r-guest" value="guest" class="role-option">
+              <label for="r-guest" class="role-label">
+                <i class="fas fa-eye"></i> Invité
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="field-group anim-fade-up delay-2">
+          <label class="field-label">Mot de passe</label>
+          <div class="field-wrap">
+            <i class="fas fa-lock field-icon"></i>
+            <input type="password" id="pw" name="password" class="qg-input with-icon" placeholder="Min. 8 caractères" required autocomplete="new-password" style="padding-right:42px">
+            <i class="fas fa-eye toggle-pw" id="togglePw"></i>
+          </div>
+        </div>
+
+        <div class="field-group anim-fade-up delay-3">
+          <label class="field-label">Confirmer le mot de passe</label>
+          <div class="field-wrap">
+            <i class="fas fa-lock field-icon"></i>
+            <input type="password" id="pw2" class="qg-input with-icon" placeholder="Répétez le mot de passe" style="padding-right:42px">
+            <i class="fas fa-eye toggle-pw" id="togglePw2"></i>
+          </div>
+        </div>
+
+        <button type="submit" class="btn-brand anim-fade-up delay-3" id="submitBtn">
+          <span id="btnText">Créer mon compte</span>
+          <div class="spinner" id="btnSpinner"></div>
+          <i class="fas fa-arrow-right" id="btnArrow"></i>
+        </button>
+      </form>
+
+      <div class="login-link anim-fade-up delay-4">
+        Déjà un compte ? <a href="/login">Se connecter</a>
+      </div>
+    </div>
+
+    <div style="margin-top:20px;text-align:center;display:flex;align-items:center;justify-content:center;gap:8px;font-size:11px;color:var(--text-muted)">
+      <span class="status-dot"></span> QueryGuard · Connexion sécurisée
+    </div>
+  </div>
+
+  <script>
+    function togglePw(inputId, iconId) {
+      document.getElementById(iconId).addEventListener('click', function() {
+        const inp = document.getElementById(inputId);
+        const hidden = inp.type === 'password';
+        inp.type = hidden ? 'text' : 'password';
+        this.className = `fas fa-${hidden ? 'eye-slash' : 'eye'} toggle-pw`;
+      });
+    }
+    togglePw('pw', 'togglePw');
+    togglePw('pw2', 'togglePw2');
+
+    function showAlert(msg, type='error') {
+      const box = type === 'error' ? document.getElementById('alertBox') : document.getElementById('successBox');
+      const msgEl = type === 'error' ? document.getElementById('alertMsg') : document.getElementById('successMsg');
+      document.getElementById('alertBox').style.display = 'none';
+      document.getElementById('successBox').style.display = 'none';
+      msgEl.textContent = msg;
+      box.style.display = 'flex';
+      box.scrollIntoView({behavior:'smooth', block:'nearest'});
+    }
+
+    document.getElementById('regForm').addEventListener('submit', async function(e) {
+      e.preventDefault();
+      const pw = document.getElementById('pw').value;
+      const pw2 = document.getElementById('pw2').value;
+      if (pw !== pw2) { showAlert('Les mots de passe ne correspondent pas.'); return; }
+      if (pw.length < 8) { showAlert('Le mot de passe doit contenir au moins 8 caractères.'); return; }
+
+      const btn = document.getElementById('submitBtn');
+      const spinner = document.getElementById('btnSpinner');
+      const arrow = document.getElementById('btnArrow');
+      const text = document.getElementById('btnText');
+
+      btn.disabled = true;
+      text.textContent = 'Création…';
+      spinner.style.display = 'block';
+      arrow.style.display = 'none';
+
+      const role = document.querySelector('input[name="role"]:checked').value;
+
+      try {
+        const res = await fetch('/auth/register', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            name: document.getElementById('name').value,
+            email: document.getElementById('email').value,
+            role: role,
+            password: pw
+          })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          showAlert('Compte créé ! Redirection vers la connexion…', 'success');
+          setTimeout(() => window.location.href = '/login', 2000);
+        } else {
+          showAlert(data.error || data.detail ||'Erreur lors de l\'inscription');
+        }
+      } catch {
+        showAlert('Erreur de connexion au serveur');
+      } finally {
+        btn.disabled = false;
+        text.textContent = 'Créer mon compte';
+        spinner.style.display = 'none';
+        arrow.style.display = '';
+      }
+    });
+  </script>
+</body>
+</html>

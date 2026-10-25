@@ -1,0 +1,1180 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QueryGuard — Administration</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { background: #0f172a; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; }
+        .sidebar { background: #1e293b; min-height: 100vh; width: 240px; flex-shrink: 0; }
+        .nav-link { display:flex; align-items:center; gap:10px; padding:10px 16px; border-radius:8px; cursor:pointer; transition:background 0.2s; color:#94a3b8; }
+        .nav-link:hover, .nav-link.active { background:#334155; color:#f1f5f9; }
+        .nav-link i { width:18px; text-align:center; }
+        .card { background:#1e293b; border-radius:12px; border:1px solid #334155; }
+        .stat-card { background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border:1px solid #334155; border-radius:12px; padding:20px; }
+        .badge { padding:3px 10px; border-radius:20px; font-size:11px; font-weight:600; }
+        .badge-green { background:#064e3b; color:#6ee7b7; }
+        .badge-red { background:#7f1d1d; color:#fca5a5; }
+        .badge-blue { background:#1e3a5f; color:#93c5fd; }
+        .badge-orange { background:#451a03; color:#fcd34d; }
+        .btn-primary { background:#3b82f6; color:#fff; padding:8px 18px; border-radius:8px; font-size:14px; font-weight:500; cursor:pointer; border:none; transition:background 0.2s; }
+        .btn-primary:hover { background:#2563eb; }
+        .btn-danger { background:#ef4444; color:#fff; padding:6px 14px; border-radius:6px; font-size:13px; cursor:pointer; border:none; }
+        .btn-success { background:#10b981; color:#fff; padding:6px 14px; border-radius:6px; font-size:13px; cursor:pointer; border:none; }
+        .btn-sm { padding:4px 10px; font-size:12px; border-radius:6px; cursor:pointer; border:none; }
+        .input { background:#0f172a; border:1px solid #334155; color:#e2e8f0; padding:8px 12px; border-radius:8px; width:100%; font-size:14px; }
+        .input:focus { outline:none; border-color:#3b82f6; }
+        select.input option { background:#1e293b; }
+        .section { display:none; }
+        .section.active { display:block; }
+        table { width:100%; border-collapse:collapse; }
+        th { background:#0f172a; padding:10px 14px; text-align:left; font-size:12px; font-weight:600; color:#64748b; text-transform:uppercase; letter-spacing:.05em; }
+        td { padding:12px 14px; border-bottom:1px solid #1e293b; font-size:13px; }
+        tr:hover td { background:#ffffff08; }
+        .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.7); display:none; align-items:center; justify-content:center; z-index:1000; }
+        .modal-overlay.open { display:flex; }
+        .modal { background:#1e293b; border-radius:16px; padding:28px; width:100%; max-width:520px; border:1px solid #334155; }
+        .toast { position:fixed; bottom:24px; right:24px; padding:14px 22px; border-radius:10px; font-size:14px; font-weight:500; z-index:9999; transform:translateX(200%); transition:transform .3s; }
+        .toast.show { transform:translateX(0); }
+        .toast.success { background:#064e3b; color:#6ee7b7; border:1px solid #10b981; }
+        .toast.error { background:#7f1d1d; color:#fca5a5; border:1px solid #ef4444; }
+        .provider-card { border:2px solid #334155; border-radius:12px; padding:16px; cursor:pointer; transition:all .2s; }
+        .provider-card.selected { border-color:#3b82f6; background:#1e3a5f22; }
+        .tag { display:inline-block; background:#334155; color:#94a3b8; padding:2px 8px; border-radius:4px; font-size:11px; margin:2px; }
+        .qg-alert { border-radius:8px; padding:10px 14px; font-size:13px; display:flex; align-items:center; gap:10px; border:1px solid; }
+        .qg-alert-error  { background:rgba(239,68,68,.1); border-color:rgba(239,68,68,.3); color:#fca5a5; }
+        .qg-alert-success{ background:rgba(16,185,129,.1); border-color:rgba(16,185,129,.3); color:#6ee7b7; }
+        /* Catalog */
+        .filter-btn { padding:6px 14px; border-radius:20px; border:1px solid #334155; background:transparent; color:#94a3b8; font-size:12px; cursor:pointer; transition:all .2s; }
+        .filter-btn.active, .filter-btn:hover { background:#7c3aed22; border-color:#7c3aed; color:#a78bfa; }
+        .family-group { margin-bottom:24px; }
+        .family-header { font-size:11px; font-weight:700; color:#64748b; letter-spacing:.08em; text-transform:uppercase; margin-bottom:10px; display:flex; align-items:center; gap:8px; }
+        .family-header::after { content:''; flex:1; height:1px; background:#1e293b; }
+        .model-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:10px; }
+        .model-card {
+            background:#0f172a; border:1px solid #1e293b; border-radius:10px;
+            padding:14px; display:flex; flex-direction:column; gap:8px;
+            transition:all .2s; position:relative;
+        }
+        .model-card:hover { border-color:#334155; background:#111827; }
+        .model-card.installed { border-color:#10b981; }
+        .model-card-header { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+        .model-name { font-size:13px; font-weight:600; color:#f1f5f9; }
+        .model-desc { font-size:11px; color:#64748b; line-height:1.5; }
+        .model-meta { display:flex; gap:6px; flex-wrap:wrap; }
+        .size-badge { background:#1e3a5f; color:#93c5fd; padding:2px 8px; border-radius:20px; font-size:10px; font-weight:700; }
+        .ram-badge  { background:#1a2a1a; color:#6ee7b7; padding:2px 8px; border-radius:20px; font-size:10px; }
+        .free-badge { background:#451a03; color:#fcd34d; padding:2px 8px; border-radius:20px; font-size:10px; font-weight:700; }
+        .cloud-badge{ background:#1e1a45; color:#a78bfa; padding:2px 8px; border-radius:20px; font-size:10px; font-weight:700; }
+        .installed-badge { background:#064e3b; color:#6ee7b7; padding:2px 8px; border-radius:20px; font-size:10px; font-weight:700; }
+        .model-actions { display:flex; gap:6px; margin-top:4px; }
+        .btn-install { background:linear-gradient(135deg,#7c3aed,#06b6d4); color:#fff; border:none; border-radius:6px; padding:5px 12px; font-size:11px; font-weight:600; cursor:pointer; transition:all .2s; }
+        .btn-install:hover { opacity:.85; transform:translateY(-1px); }
+        .btn-install:disabled { opacity:.4; pointer-events:none; }
+        .btn-activate-small { background:#10b981; color:#fff; border:none; border-radius:6px; padding:5px 12px; font-size:11px; font-weight:600; cursor:pointer; }
+        .btn-delete-small { background:#1e293b; color:#94a3b8; border:1px solid #334155; border-radius:6px; padding:5px 10px; font-size:11px; cursor:pointer; }
+    </style>
+</head>
+<body>
+<div class="flex">
+    <!-- Sidebar -->
+    <aside class="sidebar p-4 flex flex-col">
+        <div class="flex items-center gap-3 mb-8 px-2">
+            <div class="w-9 h-9 bg-blue-600 rounded-lg flex items-center justify-center">
+                <i class="fas fa-robot text-white text-sm"></i>
+            </div>
+            <div>
+                <div class="font-bold text-white text-sm">QueryGuard</div>
+                <div class="text-xs text-gray-500">Administration</div>
+            </div>
+        </div>
+
+        <nav class="space-y-1 flex-1">
+            <div class="nav-link active" onclick="showSection('dashboard')">
+                <i class="fas fa-chart-pie"></i> Tableau de bord
+            </div>
+            <div class="nav-link" onclick="showSection('users')">
+                <i class="fas fa-users"></i> Utilisateurs
+            </div>
+            <div class="nav-link" onclick="showSection('ai-config')">
+                <i class="fas fa-brain"></i> IA & Modèles
+            </div>
+            <div class="nav-link" onclick="showSection('security')">
+                <i class="fas fa-shield-alt"></i> Règles de sécurité
+            </div>
+            <div class="nav-link" onclick="showSection('sensitive')">
+                <i class="fas fa-eye-slash"></i> Données sensibles
+            </div>
+            <div class="nav-link" onclick="showSection('logs')">
+                <i class="fas fa-history"></i> Journal des échanges
+            </div>
+        </nav>
+
+        <div class="mt-8 border-t border-gray-700 pt-4">
+            <div class="text-xs text-gray-500 mb-2 px-2">Connecté en tant que</div>
+            <div class="flex items-center gap-2 px-2">
+                <div class="w-7 h-7 bg-blue-700 rounded-full flex items-center justify-center text-xs font-bold text-white">
+                    {{ user.name[0]|upper if user and user.name else 'A' }}
+                </div>
+                <div>
+                    <div class="text-sm text-white">{{ user.name if user else 'Admin' }}</div>
+                    <div class="text-xs text-gray-500">Administrateur</div>
+                </div>
+            </div>
+            <a href="/chat" class="nav-link mt-3"><i class="fas fa-comment-dots"></i> Chat</a>
+            <a href="/logout" class="nav-link text-red-400"><i class="fas fa-sign-out-alt"></i> Déconnexion</a>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="flex-1 p-6 overflow-auto">
+
+        <!-- ── DASHBOARD ── -->
+        <div id="section-dashboard" class="section active">
+            <h1 class="text-xl font-bold text-white mb-6">Tableau de bord</h1>
+            <div class="grid grid-cols-4 gap-4 mb-6" id="stat-cards">
+                <div class="stat-card"><div class="text-gray-400 text-xs mb-1">Utilisateurs</div><div class="text-2xl font-bold text-white" id="stat-users">—</div></div>
+                <div class="stat-card"><div class="text-gray-400 text-xs mb-1">Questions aujourd'hui</div><div class="text-2xl font-bold text-blue-400" id="stat-today">—</div></div>
+                <div class="stat-card"><div class="text-gray-400 text-xs mb-1">Total échanges</div><div class="text-2xl font-bold text-green-400" id="stat-total">—</div></div>
+                <div class="stat-card"><div class="text-gray-400 text-xs mb-1">Taux d'erreur</div><div class="text-2xl font-bold text-red-400" id="stat-errors">—</div></div>
+            </div>
+            <div class="card p-5">
+                <h2 class="font-semibold text-white mb-4">Activité (30 derniers jours)</h2>
+                <canvas id="activityChart" height="80"></canvas>
+            </div>
+        </div>
+
+        <!-- ── USERS ── -->
+        <div id="section-users" class="section">
+            <div class="flex items-center justify-between mb-6">
+                <h1 class="text-xl font-bold text-white">Utilisateurs</h1>
+                <button class="btn-primary" onclick="openModal('modal-add-user')">
+                    <i class="fas fa-plus mr-2"></i>Ajouter
+                </button>
+            </div>
+            <div class="card overflow-hidden">
+                <table>
+                    <thead><tr>
+                        <th>Nom</th><th>Email</th><th>Rôle</th>
+                        <th>Admin</th><th>Statut</th><th>Créé le</th><th>Actions</th>
+                    </tr></thead>
+                    <tbody id="users-tbody"><tr><td colspan="7" class="text-center text-gray-500">Chargement…</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ── AI CONFIG ── -->
+        <div id="section-ai-config" class="section">
+            <div class="flex items-center justify-between mb-4">
+                <h1 class="text-xl font-bold text-white">IA &amp; Modèles</h1>
+                <div class="flex gap-2">
+                    <button class="btn-primary" onclick="openTab('tab-catalog')" id="tab-btn-catalog">
+                        <i class="fas fa-store mr-1"></i> Catalogue gratuit
+                    </button>
+                    <button class="btn-primary" style="background:#334155" onclick="openTab('tab-configured')" id="tab-btn-configured">
+                        <i class="fas fa-cog mr-1"></i> Configurés
+                    </button>
+                </div>
+            </div>
+
+            <!-- Ollama status bar -->
+            <div id="ollama-status-bar" class="mb-4 card p-3 flex items-center gap-3 text-sm flex-wrap">
+                <span id="ollama-dot" style="width:10px;height:10px;border-radius:50%;background:#475569;flex-shrink:0"></span>
+                <span id="ollama-status-text" class="text-gray-400">Vérification Ollama…</span>
+                <button onclick="startOllamaInstall()" id="ollama-install-btn" style="display:none;background:linear-gradient(135deg,#7c3aed,#06b6d4);color:#fff;border:none;border-radius:6px;padding:5px 14px;font-size:12px;font-weight:600;cursor:pointer">
+                    <i class="fas fa-magic mr-1"></i> Installer Ollama automatiquement
+                </button>
+                <span id="ollama-models-count" class="ml-auto text-xs text-gray-500"></span>
+            </div>
+
+            <!-- Ollama system install modal -->
+            <div class="modal-overlay" id="modal-ollama-install">
+                <div class="modal" style="max-width:480px">
+                    <div class="flex items-center gap-3 mb-4">
+                        <div style="width:40px;height:40px;background:linear-gradient(135deg,#7c3aed,#06b6d4);border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px">🦙</div>
+                        <div>
+                            <div class="text-white font-semibold">Installation automatique d'Ollama</div>
+                            <div class="text-xs text-gray-400">Détection du système et installation en cours…</div>
+                        </div>
+                    </div>
+                    <div style="background:#0f1629;border-radius:8px;padding:14px;margin-bottom:16px">
+                        <div class="flex justify-between text-xs text-gray-400 mb-2">
+                            <span id="sys-install-text">Initialisation…</span>
+                            <span id="sys-install-percent">0%</span>
+                        </div>
+                        <div style="background:#1e293b;border-radius:4px;height:6px;overflow:hidden">
+                            <div id="sys-install-bar" style="height:100%;width:0%;background:linear-gradient(90deg,#7c3aed,#06b6d4);transition:width .3s;border-radius:4px"></div>
+                        </div>
+                    </div>
+                    <div id="sys-install-done" style="display:none" class="qg-alert qg-alert-success mb-3">
+                        <i class="fas fa-circle-check mr-2"></i> Ollama installé ! Actualisez pour voir les modèles locaux.
+                    </div>
+                    <div id="sys-install-error" style="display:none" class="qg-alert qg-alert-error mb-3">
+                        <i class="fas fa-circle-exclamation mr-2"></i> <span id="sys-install-error-msg"></span>
+                    </div>
+                    <button class="btn-sm bg-gray-700 text-gray-300 w-full mt-2" onclick="closeModal('modal-ollama-install');checkOllamaStatus()">Fermer</button>
+                </div>
+            </div>
+
+            <!-- TAB: FREE CATALOG -->
+            <div id="tab-catalog" class="ai-tab">
+                <!-- Filter bar -->
+                <div class="flex gap-2 mb-4 flex-wrap">
+                    <button class="filter-btn active" onclick="filterCatalog('all')" data-filter="all">Tous</button>
+                    <button class="filter-btn" onclick="filterCatalog('free-local')" data-filter="free-local">
+                        <i class="fas fa-laptop mr-1"></i> Local &amp; Gratuit (Ollama)
+                    </button>
+                    <button class="filter-btn" onclick="filterCatalog('free-cloud')" data-filter="free-cloud">
+                        <i class="fas fa-cloud mr-1"></i> Cloud Gratuit
+                    </button>
+                    <div style="flex:1"></div>
+                    <input id="catalog-search" class="input" style="width:200px;padding:6px 12px" placeholder="Rechercher…" oninput="renderCatalog()">
+                </div>
+
+                <!-- Family groups -->
+                <div id="catalog-container"></div>
+            </div>
+
+            <!-- TAB: CONFIGURED -->
+            <div id="tab-configured" class="ai-tab" style="display:none">
+                <div class="flex justify-end mb-4">
+                    <button class="btn-primary" onclick="openModal('modal-add-provider')">
+                        <i class="fas fa-plus mr-2"></i>Ajouter manuellement
+                    </button>
+                </div>
+                <div id="providers-grid" class="grid grid-cols-1 gap-4">
+                    <div class="card p-6 text-center text-gray-500">Chargement…</div>
+                </div>
+            </div>
+
+            <!-- Install progress modal -->
+            <div class="modal-overlay" id="modal-install">
+                <div class="modal" style="max-width:480px">
+                    <div class="flex items-center gap-3 mb-4">
+                        <div style="width:40px;height:40px;background:linear-gradient(135deg,#7c3aed,#06b6d4);border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px">🦙</div>
+                        <div>
+                            <div class="text-white font-semibold" id="install-model-name">Installation…</div>
+                            <div class="text-xs text-gray-400">Ollama — téléchargement en cours</div>
+                        </div>
+                    </div>
+                    <div style="background:#0f1629;border-radius:8px;padding:14px;margin-bottom:16px">
+                        <div class="flex justify-between text-xs text-gray-400 mb-2">
+                            <span id="install-status-text">Démarrage…</span>
+                            <span id="install-percent">0%</span>
+                        </div>
+                        <div style="background:#1e293b;border-radius:4px;height:6px;overflow:hidden">
+                            <div id="install-bar" style="height:100%;width:0%;background:linear-gradient(90deg,#7c3aed,#06b6d4);transition:width .3s;border-radius:4px"></div>
+                        </div>
+                        <div class="text-xs text-gray-500 mt-2" id="install-total"></div>
+                    </div>
+                    <div id="install-done" style="display:none" class="qg-alert qg-alert-success mb-3">
+                        <i class="fas fa-circle-check"></i> Modèle installé ! Prêt à être activé.
+                    </div>
+                    <div id="install-error" style="display:none" class="qg-alert qg-alert-error mb-3">
+                        <i class="fas fa-circle-exclamation"></i> <span id="install-error-msg"></span>
+                    </div>
+                    <div class="flex gap-2">
+                        <button id="install-activate-btn" style="display:none" class="btn-success flex-1" onclick="activateInstalledModel()">
+                            <i class="fas fa-bolt mr-1"></i> Activer ce modèle
+                        </button>
+                        <button class="btn-sm bg-gray-700 text-gray-300 flex-1" onclick="closeModal('modal-install')">Fermer</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── SECURITY RULES ── -->
+        <div id="section-security" class="section">
+            <div class="flex items-center justify-between mb-6">
+                <h1 class="text-xl font-bold text-white">Règles de sécurité</h1>
+                <button class="btn-primary" onclick="openModal('modal-add-rule')">
+                    <i class="fas fa-plus mr-2"></i>Ajouter une règle
+                </button>
+            </div>
+            <div class="mb-4 card p-4 text-sm text-gray-400">
+                <i class="fas fa-shield-alt text-yellow-400 mr-2"></i>
+                Les règles <span class="badge badge-red">deny</span> bloquent l'accès d'un rôle à une table Odoo.
+                Utilisez <code class="text-blue-300">*</code> comme ressource pour bloquer toutes les tables.
+            </div>
+            <div class="card overflow-hidden">
+                <table>
+                    <thead><tr><th>Rôle</th><th>Ressource (table)</th><th>Action</th><th>Description</th><th></th></tr></thead>
+                    <tbody id="rules-tbody"><tr><td colspan="5" class="text-center text-gray-500">Chargement…</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ── SENSITIVE FIELDS ── -->
+        <div id="section-sensitive" class="section">
+            <div class="flex items-center justify-between mb-6">
+                <h1 class="text-xl font-bold text-white">Données sensibles</h1>
+                <button class="btn-primary" onclick="openModal('modal-add-sensitive')">
+                    <i class="fas fa-plus mr-2"></i>Ajouter un champ
+                </button>
+            </div>
+            <div class="mb-4 card p-4 text-sm text-gray-400">
+                <i class="fas fa-eye-slash text-purple-400 mr-2"></i>
+                Déclarez ici les tables/champs sensibles. L'IA bloquera automatiquement les requêtes non autorisées.
+                <strong class="text-green-400">Accès propre</strong> = un employé peut interroger ses propres données.
+            </div>
+            <div class="card overflow-hidden">
+                <table>
+                    <thead><tr><th>Table</th><th>Champ</th><th>Label</th><th>Rôles autorisés</th><th>Accès propre</th><th></th></tr></thead>
+                    <tbody id="sensitive-tbody"><tr><td colspan="6" class="text-center text-gray-500">Chargement…</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ── LOGS ── -->
+        <div id="section-logs" class="section">
+            <div class="flex items-center justify-between mb-6">
+                <h1 class="text-xl font-bold text-white">Journal des échanges</h1>
+                <div class="flex gap-2">
+                    <select class="input w-auto" id="log-type-filter" onchange="loadLogs()">
+                        <option value="">Tous types</option>
+                        <option value="sql">SQL</option>
+                        <option value="general">Général</option>
+                        <option value="error">Erreurs</option>
+                    </select>
+                    <button class="btn-primary" onclick="loadLogs()"><i class="fas fa-sync-alt"></i></button>
+                </div>
+            </div>
+            <div class="card overflow-hidden">
+                <table>
+                    <thead><tr><th>Utilisateur</th><th>Question</th><th>Type</th><th>Statut</th><th>Date</th></tr></thead>
+                    <tbody id="logs-tbody"><tr><td colspan="5" class="text-center text-gray-500">Chargement…</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+</div>
+
+<!-- ══════════ MODALS ══════════ -->
+
+<!-- Add User -->
+<div class="modal-overlay" id="modal-add-user">
+    <div class="modal">
+        <h2 class="text-white font-bold text-lg mb-4">Ajouter un utilisateur</h2>
+        <form id="form-add-user" class="space-y-3">
+            <input class="input" name="name" placeholder="Nom complet" required>
+            <input class="input" name="email" type="email" placeholder="Email" required>
+            <input class="input" name="password" type="password" placeholder="Mot de passe" required>
+            <select class="input" name="role">
+                <option value="worker">Employé (worker)</option>
+                <option value="manager">Manager</option>
+                <option value="guest">Invité</option>
+                <option value="admin">Admin</option>
+            </select>
+            <label class="flex items-center gap-2 text-sm text-gray-300">
+                <input type="checkbox" name="is_admin" class="rounded"> Droits administrateur
+            </label>
+            <div class="flex gap-2 pt-2">
+                <button type="submit" class="btn-primary flex-1">Créer</button>
+                <button type="button" class="btn-sm bg-gray-700 text-gray-300 flex-1" onclick="closeModal('modal-add-user')">Annuler</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Add AI Provider -->
+<div class="modal-overlay" id="modal-add-provider">
+    <div class="modal" style="max-width:580px;">
+        <h2 class="text-white font-bold text-lg mb-4">Ajouter un modèle IA</h2>
+        <form id="form-add-provider" class="space-y-3">
+            <input class="input" name="name" placeholder="Nom (ex: Mon GPT-4)" required>
+            <select class="input" name="provider" id="provider-select" onchange="onProviderChange()">
+                <option value="gemini">Google Gemini</option>
+                <option value="openai">OpenAI (GPT)</option>
+                <option value="anthropic">Anthropic (Claude)</option>
+                <option value="groq">Groq (GRATUIT)</option>
+                <option value="mistral">Mistral AI</option>
+                <option value="ollama">Ollama (LOCAL — GRATUIT)</option>
+            </select>
+            <input class="input" name="model_name" id="model-name-input" placeholder="Nom du modèle (ex: gemini-2.0-flash)" required>
+            <input class="input" name="api_key" id="api-key-input" placeholder="Clé API">
+            <input class="input" name="base_url" id="base-url-input" placeholder="URL de base (optionnel — Ollama: http://localhost:11434)" style="display:none">
+            <div class="text-xs text-gray-500" id="provider-hint"></div>
+            <label class="flex items-center gap-2 text-sm text-gray-300">
+                <input type="checkbox" name="is_active"> Activer immédiatement
+            </label>
+            <div class="flex gap-2 pt-2">
+                <button type="button" class="btn-sm bg-gray-700 text-gray-300" onclick="testCurrentProvider()">
+                    <i class="fas fa-plug mr-1"></i>Tester
+                </button>
+                <div id="test-result" class="text-xs text-gray-400 flex items-center"></div>
+            </div>
+            <div class="flex gap-2 pt-1">
+                <button type="submit" class="btn-primary flex-1">Enregistrer</button>
+                <button type="button" class="btn-sm bg-gray-700 text-gray-300 flex-1" onclick="closeModal('modal-add-provider')">Annuler</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Add Security Rule -->
+<div class="modal-overlay" id="modal-add-rule">
+    <div class="modal">
+        <h2 class="text-white font-bold text-lg mb-4">Ajouter une règle de sécurité</h2>
+        <form id="form-add-rule" class="space-y-3">
+            <select class="input" name="role">
+                <option value="worker">Employé (worker)</option>
+                <option value="manager">Manager</option>
+                <option value="guest">Invité</option>
+            </select>
+            <input class="input" name="resource" placeholder="Table Odoo (ex: hr_payslip ou * pour tout)" required>
+            <select class="input" name="action">
+                <option value="deny">Bloquer (deny)</option>
+                <option value="allow">Autoriser (allow)</option>
+            </select>
+            <input class="input" name="description" placeholder="Description (optionnel)">
+            <div class="flex gap-2 pt-2">
+                <button type="submit" class="btn-primary flex-1">Créer</button>
+                <button type="button" class="btn-sm bg-gray-700 text-gray-300 flex-1" onclick="closeModal('modal-add-rule')">Annuler</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Add Sensitive Field -->
+<div class="modal-overlay" id="modal-add-sensitive">
+    <div class="modal">
+        <h2 class="text-white font-bold text-lg mb-4">Déclarer un champ sensible</h2>
+        <form id="form-add-sensitive" class="space-y-3">
+            <input class="input" name="table_name" placeholder="Table Odoo (ex: hr_payslip)" required>
+            <input class="input" name="field_name" placeholder="Champ (laisser vide = toute la table)">
+            <input class="input" name="label" placeholder="Label lisible (ex: Salaire)" required>
+            <input class="input" name="allowed_roles" placeholder="Rôles autorisés (ex: admin,manager)" value="admin">
+            <label class="flex items-center gap-2 text-sm text-gray-300">
+                <input type="checkbox" name="self_access"> Accès autorisé à ses propres données
+            </label>
+            <div class="flex gap-2 pt-2">
+                <button type="submit" class="btn-primary flex-1">Créer</button>
+                <button type="button" class="btn-sm bg-gray-700 text-gray-300 flex-1" onclick="closeModal('modal-add-sensitive')">Annuler</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+const API = '/api/admin';
+let activityChart = null;
+
+// ── NAVIGATION ──
+function showSection(name) {
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+    document.getElementById('section-' + name).classList.add('active');
+    event.currentTarget.classList.add('active');
+
+    const loaders = {
+        dashboard: loadDashboard,
+        users: loadUsers,
+        'ai-config': loadAiConfig,
+        security: loadRules,
+        sensitive: loadSensitive,
+        logs: loadLogs
+    };
+    if (loaders[name]) loaders[name]();
+}
+
+// ── MODALS ──
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(m => {
+    m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); });
+});
+
+// ── TOAST ──
+function toast(msg, type='success') {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = `toast ${type} show`;
+    setTimeout(() => el.classList.remove('show'), 3500);
+}
+
+// ── FETCH HELPER ──
+async function api(path, opts={}) {
+    const r = await fetch(API + path, {
+        headers: {'Content-Type': 'application/json'},
+        credentials: 'include',
+        ...opts
+    });
+    return r.json();
+}
+
+// ══════════════════════════
+//   DASHBOARD
+// ══════════════════════════
+async function loadDashboard() {
+    const res = await api('/stats');
+    if (!res.success) return;
+    const d = res.data;
+    document.getElementById('stat-users').textContent = d.total_users ?? '—';
+    document.getElementById('stat-today').textContent = d.questions_today ?? '—';
+    document.getElementById('stat-total').textContent = d.total_interactions ?? '—';
+    document.getElementById('stat-errors').textContent = (d.error_rate ?? '—') + '%';
+
+    const daily = d.daily_activity || [];
+    const labels = daily.map(x => x.date);
+    const counts = daily.map(x => x.count);
+
+    if (activityChart) activityChart.destroy();
+    activityChart = new Chart(document.getElementById('activityChart'), {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [{
+                label: 'Questions', data: counts,
+                borderColor: '#3b82f6', backgroundColor: '#3b82f620',
+                tension: 0.4, fill: true, pointRadius: 3
+            }]
+        },
+        options: {
+            plugins: { legend: { labels: { color: '#94a3b8' } } },
+            scales: {
+                x: { ticks: { color: '#64748b' }, grid: { color: '#1e293b' } },
+                y: { ticks: { color: '#64748b' }, grid: { color: '#334155' } }
+            }
+        }
+    });
+}
+
+// ══════════════════════════
+//   USERS
+// ══════════════════════════
+async function loadUsers() {
+    const res = await api('/users');
+    const tbody = document.getElementById('users-tbody');
+    if (!res.success || !res.data.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-gray-500 py-6">Aucun utilisateur</td></tr>';
+        return;
+    }
+    tbody.innerHTML = res.data.map(u => `
+        <tr>
+            <td class="text-white font-medium">${esc(u.name)}</td>
+            <td class="text-gray-400">${esc(u.email)}</td>
+            <td><span class="badge ${u.role==='admin'?'badge-red':u.role==='manager'?'badge-blue':'badge-green'}">${u.role}</span></td>
+            <td>${u.is_admin ? '<i class="fas fa-check text-green-400"></i>' : '<i class="fas fa-times text-gray-600"></i>'}</td>
+            <td><span class="badge ${u.is_active?'badge-green':'badge-red'}">${u.is_active?'Actif':'Inactif'}</span></td>
+            <td class="text-gray-500 text-xs">${u.created_at ? u.created_at.slice(0,10) : '—'}</td>
+            <td class="flex gap-2">
+                <button class="btn-sm ${u.is_active?'badge-red':'badge-green'} text-white"
+                    onclick="toggleUser(${u.id}, ${!u.is_active})">
+                    ${u.is_active?'Désactiver':'Activer'}
+                </button>
+                <button class="btn-sm badge-red text-white" onclick="deleteUser(${u.id}, '${esc(u.name)}')">
+                    <i class="fas fa-trash"></i>
+                </button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+async function toggleUser(id, active) {
+    await api(`/users/${id}`, { method:'PATCH', body: JSON.stringify({is_active: active}) });
+    toast(active ? 'Utilisateur activé' : 'Utilisateur désactivé');
+    loadUsers();
+}
+
+async function deleteUser(id, name) {
+    if (!confirm(`Supprimer ${name} ?`)) return;
+    const res = await api(`/users/${id}`, { method:'DELETE' });
+    if (res.success) { toast('Utilisateur supprimé'); loadUsers(); }
+    else toast(res.detail || 'Erreur', 'error');
+}
+
+document.getElementById('form-add-user').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const res = await fetch('/auth/register', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name: f.name, email: f.email, password: f.password, role: f.role })
+    });
+    const data = await res.json();
+    if (res.ok) {
+        // Update is_admin if needed
+        if (f.is_admin) {
+            const users = await api('/users');
+            const u = users.data?.find(x => x.email === f.email);
+            if (u) await api(`/users/${u.id}`, { method:'PATCH', body: JSON.stringify({is_admin: true}) });
+        }
+        toast('Utilisateur créé !'); closeModal('modal-add-user'); loadUsers(); e.target.reset();
+    } else { toast(data.detail || 'Erreur création', 'error'); }
+});
+
+// ══════════════════════════
+//   AI PROVIDERS
+// ══════════════════════════
+const PROVIDER_HINTS = {
+    gemini: 'Modèles: gemini-2.0-flash, gemini-1.5-pro — Clé sur console.cloud.google.com',
+    openai: 'Modèles: gpt-4o-mini, gpt-4o — Clé sur platform.openai.com',
+    anthropic: 'Modèles: claude-haiku-4-5-20251001, claude-sonnet-4-6 — Clé sur console.anthropic.com',
+    groq: '🆓 GRATUIT — Modèles: llama-3.3-70b-versatile, mixtral-8x7b-32768 — Clé sur console.groq.com',
+    mistral: 'Modèles: mistral-small-latest, mistral-large-latest — Clé sur console.mistral.ai',
+    ollama: '🆓 LOCAL GRATUIT — Installez Ollama sur votre machine. Modèles: llama3.2, mistral, phi3'
+};
+
+function onProviderChange() {
+    const p = document.getElementById('provider-select').value;
+    document.getElementById('provider-hint').textContent = PROVIDER_HINTS[p] || '';
+    const baseUrlInput = document.getElementById('base-url-input');
+    baseUrlInput.style.display = (p === 'ollama') ? 'block' : 'none';
+    const apiKeyInput = document.getElementById('api-key-input');
+    apiKeyInput.placeholder = p === 'ollama' ? 'Non requis pour Ollama local' : 'Clé API';
+}
+onProviderChange();
+
+async function loadProviders() {
+    const res = await api('/ai-providers');
+    const grid = document.getElementById('providers-grid');
+    if (!res.success || !res.data.length) {
+        grid.innerHTML = '<div class="card p-6 text-center text-gray-500">Aucun modèle configuré. Cliquez "Ajouter un modèle".</div>';
+        return;
+    }
+    grid.innerHTML = res.data.map(p => `
+        <div class="card p-5 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-lg flex items-center justify-center text-lg ${providerColor(p.provider)}">
+                    ${providerIcon(p.provider)}
+                </div>
+                <div>
+                    <div class="font-semibold text-white">${esc(p.name)}</div>
+                    <div class="text-xs text-gray-400">${p.provider} — ${esc(p.model_name || '—')}</div>
+                </div>
+            </div>
+            <div class="flex items-center gap-3">
+                ${p.is_active
+                    ? '<span class="badge badge-green"><i class="fas fa-circle text-green-400 mr-1" style="font-size:6px"></i>Actif</span>'
+                    : `<button class="btn-sm bg-blue-800 text-blue-200" onclick="activateProvider(${p.id})">Activer</button>`
+                }
+                <button class="btn-sm badge-red text-white" onclick="deleteProvider(${p.id})"><i class="fas fa-trash"></i></button>
+            </div>
+        </div>
+    `).join('');
+}
+
+function providerColor(p) {
+    const m = {gemini:'bg-blue-900',openai:'bg-green-900',anthropic:'bg-orange-900',
+                groq:'bg-purple-900',mistral:'bg-pink-900',ollama:'bg-gray-700'};
+    return m[p] || 'bg-gray-700';
+}
+function providerIcon(p) {
+    const m = {gemini:'G',openai:'⚡',anthropic:'✦',groq:'🚀',mistral:'M',ollama:'🦙'};
+    return `<span style="font-weight:900;color:#fff">${m[p]||'?'}</span>`;
+}
+
+async function activateProvider(id) {
+    const res = await api(`/ai-providers/${id}/activate`, { method:'POST' });
+    if (res.success) { toast('Modèle activé !'); loadProviders(); }
+    else toast('Erreur', 'error');
+}
+
+async function deleteProvider(id) {
+    if (!confirm('Supprimer ce modèle ?')) return;
+    const res = await api(`/ai-providers/${id}`, { method:'DELETE' });
+    if (res.success) { toast('Modèle supprimé'); loadProviders(); }
+    else toast('Erreur', 'error');
+}
+
+async function testCurrentProvider() {
+    const f = document.getElementById('form-add-provider');
+    const fd = new FormData(f);
+    const btn = document.getElementById('test-result');
+    btn.textContent = 'Test en cours…';
+    const res = await api('/ai-providers/test', {
+        method: 'POST',
+        body: JSON.stringify({
+            provider: fd.get('provider'),
+            api_key: fd.get('api_key'),
+            model_name: fd.get('model_name'),
+            base_url: fd.get('base_url') || null
+        })
+    });
+    if (res.success) btn.innerHTML = '<span class="text-green-400"><i class="fas fa-check mr-1"></i>Connexion OK</span>';
+    else btn.innerHTML = `<span class="text-red-400"><i class="fas fa-times mr-1"></i>${esc(res.error)}</span>`;
+}
+
+document.getElementById('form-add-provider').addEventListener('submit', async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const body = {
+        name: fd.get('name'), provider: fd.get('provider'),
+        api_key: fd.get('api_key') || '', model_name: fd.get('model_name'),
+        base_url: fd.get('base_url') || null,
+        is_active: !!fd.get('is_active')
+    };
+    const res = await api('/ai-providers', { method:'POST', body: JSON.stringify(body) });
+    if (res.success) { toast('Modèle ajouté !'); closeModal('modal-add-provider'); loadProviders(); e.target.reset(); }
+    else toast(res.detail || 'Erreur', 'error');
+});
+
+// ══════════════════════════
+//   SECURITY RULES
+// ══════════════════════════
+async function loadRules() {
+    const res = await api('/security-rules');
+    const tbody = document.getElementById('rules-tbody');
+    if (!res.success || !res.data.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-gray-500 py-6">Aucune règle</td></tr>';
+        return;
+    }
+    tbody.innerHTML = res.data.map(r => `
+        <tr>
+            <td><span class="badge badge-blue">${esc(r.role)}</span></td>
+            <td class="font-mono text-xs text-yellow-300">${esc(r.resource)}</td>
+            <td><span class="badge ${r.action==='deny'?'badge-red':'badge-green'}">${r.action}</span></td>
+            <td class="text-gray-400 text-xs">${esc(r.description || '—')}</td>
+            <td><button class="btn-danger btn-sm" onclick="deleteRule(${r.id})"><i class="fas fa-trash"></i></button></td>
+        </tr>
+    `).join('');
+}
+
+async function deleteRule(id) {
+    if (!confirm('Supprimer cette règle ?')) return;
+    const res = await api(`/security-rules/${id}`, { method:'DELETE' });
+    if (res.success) { toast('Règle supprimée'); loadRules(); }
+    else toast('Erreur', 'error');
+}
+
+document.getElementById('form-add-rule').addEventListener('submit', async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const body = { role: fd.get('role'), resource: fd.get('resource'), action: fd.get('action'), description: fd.get('description') };
+    const res = await api('/security-rules', { method:'POST', body: JSON.stringify(body) });
+    if (res.success) { toast('Règle créée !'); closeModal('modal-add-rule'); loadRules(); e.target.reset(); }
+    else toast(res.detail || 'Erreur', 'error');
+});
+
+// ══════════════════════════
+//   SENSITIVE FIELDS
+// ══════════════════════════
+async function loadSensitive() {
+    const res = await api('/sensitive-fields');
+    const tbody = document.getElementById('sensitive-tbody');
+    if (!res.success || !res.data.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-gray-500 py-6">Aucun champ sensible</td></tr>';
+        return;
+    }
+    tbody.innerHTML = res.data.map(f => `
+        <tr>
+            <td class="font-mono text-xs text-blue-300">${esc(f.table_name)}</td>
+            <td class="font-mono text-xs text-yellow-300">${esc(f.field_name || '*')}</td>
+            <td class="text-white">${esc(f.label)}</td>
+            <td>${(f.allowed_roles||[]).map(r=>`<span class="tag">${r}</span>`).join('')}</td>
+            <td>${f.self_access ? '<i class="fas fa-check text-green-400"></i>' : '<i class="fas fa-times text-gray-600"></i>'}</td>
+            <td><button class="btn-danger btn-sm" onclick="deleteSensitive(${f.id})"><i class="fas fa-trash"></i></button></td>
+        </tr>
+    `).join('');
+}
+
+async function deleteSensitive(id) {
+    if (!confirm('Supprimer ce champ sensible ?')) return;
+    const res = await api(`/sensitive-fields/${id}`, { method:'DELETE' });
+    if (res.success) { toast('Champ supprimé'); loadSensitive(); }
+    else toast('Erreur', 'error');
+}
+
+document.getElementById('form-add-sensitive').addEventListener('submit', async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const body = {
+        table_name: fd.get('table_name'),
+        field_name: fd.get('field_name') || null,
+        label: fd.get('label'),
+        allowed_roles: fd.get('allowed_roles').split(',').map(s=>s.trim()).filter(Boolean),
+        self_access: !!fd.get('self_access')
+    };
+    const res = await api('/sensitive-fields', { method:'POST', body: JSON.stringify(body) });
+    if (res.success) { toast('Champ ajouté !'); closeModal('modal-add-sensitive'); loadSensitive(); e.target.reset(); }
+    else toast(res.detail || 'Erreur', 'error');
+});
+
+// ══════════════════════════
+//   LOGS
+// ══════════════════════════
+async function loadLogs() {
+    const type = document.getElementById('log-type-filter').value;
+    const url = '/interactions?limit=100' + (type ? `&query_type=${type}` : '');
+    const res = await api(url);
+    const tbody = document.getElementById('logs-tbody');
+    if (!res.success || !res.data.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-gray-500 py-6">Aucun échange</td></tr>';
+        return;
+    }
+    tbody.innerHTML = res.data.map(l => `
+        <tr>
+            <td>
+                <div class="text-white text-xs font-medium">${esc(l.user_name||'Anonyme')}</div>
+                <div class="text-gray-500 text-xs">${esc(l.user_email||'')}</div>
+            </td>
+            <td class="text-gray-300 text-xs" style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                ${esc(l.question||'')}
+            </td>
+            <td><span class="badge ${l.query_type==='sql'?'badge-blue':l.query_type==='error'?'badge-red':'badge-green'}">${l.query_type||'—'}</span></td>
+            <td>${l.error_message ? `<span class="badge badge-red" title="${esc(l.error_message)}">Erreur</span>` : '<span class="badge badge-green">OK</span>'}</td>
+            <td class="text-gray-500 text-xs">${l.created_at ? l.created_at.slice(0,16).replace('T',' ') : '—'}</td>
+        </tr>
+    `).join('');
+}
+
+// ══════════════════════════
+//   AI CONFIG — TAB + CATALOG
+// ══════════════════════════
+
+function openTab(tabId) {
+    document.querySelectorAll('.ai-tab').forEach(t => t.style.display = 'none');
+    document.getElementById(tabId).style.display = 'block';
+    document.getElementById('tab-btn-catalog').style.background = tabId === 'tab-catalog' ? '#3b82f6' : '#334155';
+    document.getElementById('tab-btn-configured').style.background = tabId === 'tab-configured' ? '#3b82f6' : '#334155';
+}
+
+async function loadAiConfig() {
+    openTab('tab-catalog');
+    document.getElementById('catalog-container').innerHTML =
+        '<div class="text-gray-500 text-sm text-center py-8">Chargement du catalogue…</div>';
+    await Promise.all([checkOllamaStatus(), loadCatalog()]);
+    renderCatalog();
+    loadProviders();
+}
+
+let catalogData = [];
+let installedModels = [];
+let currentFilter = 'all';
+let pendingInstallModel = null;
+
+async function checkOllamaStatus() {
+    const dot = document.getElementById('ollama-dot');
+    const txt = document.getElementById('ollama-status-text');
+    const dlLink = document.getElementById('ollama-dl-link');
+    const cnt = document.getElementById('ollama-models-count');
+    try {
+        const res = await api('/ollama/status');
+        if (res && res.running) {
+            dot.style.background = '#10b981';
+            txt.textContent = 'Ollama actif — modèles locaux disponibles';
+            txt.style.color = '#6ee7b7';
+            dlLink.style.display = 'none';
+            installedModels = (res.models || []).map(m => m.name || m);
+            cnt.textContent = installedModels.length + ' modèle(s) installé(s)';
+        } else {
+            dot.style.background = '#ef4444';
+            txt.innerHTML = 'Ollama non installé — modèles locaux indisponibles';
+            txt.style.color = '#fca5a5';
+            document.getElementById('ollama-install-btn').style.display = 'inline-block';
+            installedModels = [];
+            cnt.textContent = 'Modèles cloud gratuits disponibles (Groq, Gemini)';
+        }
+    } catch {
+        dot.style.background = '#ef4444';
+        txt.innerHTML = 'Ollama non installé — modèles locaux indisponibles';
+        txt.style.color = '#fca5a5';
+        document.getElementById('ollama-install-btn').style.display = 'inline-block';
+        installedModels = [];
+        cnt.textContent = 'Modèles cloud gratuits disponibles (Groq, Gemini)';
+    }
+    // no renderCatalog() here — called once after both promises resolve
+}
+
+async function startOllamaInstall() {
+    document.getElementById('sys-install-text').textContent = 'Initialisation…';
+    document.getElementById('sys-install-percent').textContent = '0%';
+    document.getElementById('sys-install-bar').style.width = '0%';
+    document.getElementById('sys-install-done').style.display = 'none';
+    document.getElementById('sys-install-error').style.display = 'none';
+    openModal('modal-ollama-install');
+
+    const installUrl = API + '/ollama/install?t=' + Date.now();
+    document.getElementById('sys-install-text').textContent = 'Connexion à ' + installUrl + '…';
+    try {
+        const resp = await fetch(installUrl, {
+            method: 'GET',
+            credentials: 'include',
+            cache: 'no-store'
+        });
+        if (!resp.ok) {
+            const body = await resp.text().catch(() => '');
+            throw new Error('HTTP ' + resp.status + ' — ' + installUrl + (body ? '\n' + body.slice(0,120) : ''));
+        }
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop();
+
+            for (const line of lines) {
+                if (!line.startsWith('data:')) continue;
+                try {
+                    const data = JSON.parse(line.slice(5).trim());
+                    const pct = data.percent || 0;
+                    document.getElementById('sys-install-bar').style.width = pct + '%';
+                    document.getElementById('sys-install-percent').textContent = pct + '%';
+                    document.getElementById('sys-install-text').textContent = data.message || '';
+
+                    if (data.status === 'done') {
+                        document.getElementById('sys-install-done').style.display = 'flex';
+                        document.getElementById('sys-install-bar').style.width = '100%';
+                        document.getElementById('sys-install-percent').textContent = '100%';
+                        document.getElementById('ollama-install-btn').style.display = 'none';
+                    } else if (data.status === 'error') {
+                        document.getElementById('sys-install-error').style.display = 'flex';
+                        document.getElementById('sys-install-error-msg').textContent = data.message;
+                    }
+                } catch { /* skip malformed lines */ }
+            }
+        }
+    } catch (err) {
+        document.getElementById('sys-install-error').style.display = 'flex';
+        document.getElementById('sys-install-error-msg').textContent = err.message;
+    }
+}
+
+async function loadCatalog() {
+    try {
+        const res = await api('/model-catalog');
+        if (!res.success) throw new Error('API error');
+        catalogData = res.catalog || [];
+    } catch (e) {
+        catalogData = [];
+        document.getElementById('catalog-container').innerHTML =
+            '<div class="text-red-400 text-sm text-center py-8">Impossible de charger le catalogue. (' + e.message + ')</div>';
+    }
+}
+
+function filterCatalog(filter) {
+    currentFilter = filter;
+    document.querySelectorAll('.filter-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.filter === filter);
+    });
+    renderCatalog();
+}
+
+function renderCatalog() {
+    const container = document.getElementById('catalog-container');
+    const search = (document.getElementById('catalog-search')?.value || '').toLowerCase();
+
+    let models = catalogData;
+    if (currentFilter !== 'all') models = models.filter(m => m.tier === currentFilter);
+    if (search) models = models.filter(m =>
+        (m.name || '').toLowerCase().includes(search) ||
+        (m.family || '').toLowerCase().includes(search) ||
+        (m.description || '').toLowerCase().includes(search)
+    );
+
+    if (!models.length) {
+        container.innerHTML = '<div class="text-gray-500 text-sm text-center py-8">Aucun modèle trouvé.</div>';
+        return;
+    }
+
+    // Group by family
+    const families = {};
+    models.forEach(m => {
+        const fam = m.family || m.provider;
+        if (!families[fam]) families[fam] = [];
+        families[fam].push(m);
+    });
+
+    container.innerHTML = Object.entries(families).map(([family, items]) => `
+        <div class="family-group">
+            <div class="family-header">${esc(family)}</div>
+            <div class="model-grid">
+                ${items.map(m => renderModelCard(m)).join('')}
+            </div>
+        </div>
+    `).join('');
+}
+
+function renderModelCard(m) {
+    const isInstalled = installedModels.some(name => name.startsWith(m.id.split(':')[0]));
+    const isLocal = m.tier === 'free-local';
+    const tierBadge = isLocal
+        ? `<span class="free-badge"><i class="fas fa-laptop" style="margin-right:3px"></i>Local</span>`
+        : `<span class="cloud-badge"><i class="fas fa-cloud" style="margin-right:3px"></i>Cloud</span>`;
+    const installedBadge = isInstalled ? `<span class="installed-badge"><i class="fas fa-check" style="margin-right:3px"></i>Installé</span>` : '';
+    const sizeBadge = m.size_label ? `<span class="size-badge">${esc(m.size_label)}</span>` : '';
+    const ramBadge = m.ram_gb ? `<span class="ram-badge">${m.ram_gb}GB RAM</span>` : '';
+    const ctxBadge = m.ctx_k ? `<span class="tag">${m.ctx_k}k ctx</span>` : '';
+
+    let actionBtn = '';
+    if (isLocal) {
+        if (isInstalled) {
+            actionBtn = `
+                <button class="btn-activate-small" onclick="activateOllamaModel('${esc(m.id)}','${esc(m.name)}')">
+                    <i class="fas fa-bolt mr-1"></i>Activer
+                </button>
+                <button class="btn-delete-small" onclick="deleteOllamaModel('${esc(m.id)}')">
+                    <i class="fas fa-trash"></i>
+                </button>`;
+        } else {
+            actionBtn = `<button class="btn-install" onclick="installModel('${esc(m.id)}','${esc(m.name)}')">
+                <i class="fas fa-download mr-1"></i>Installer
+            </button>`;
+        }
+    } else {
+        // Cloud free model: open the "add provider" modal pre-filled
+        actionBtn = `<button class="btn-install" style="background:linear-gradient(135deg,#1e3a5f,#06b6d4)"
+            onclick="quickAddCloudModel('${esc(m.id)}','${esc(m.name)}','${esc(m.provider)}')">
+            <i class="fas fa-plug mr-1"></i>Configurer
+        </button>`;
+    }
+
+    return `
+        <div class="model-card ${isInstalled ? 'installed' : ''}">
+            <div class="model-card-header">
+                <div class="model-name">${esc(m.name)}</div>
+                <div>${tierBadge}</div>
+            </div>
+            <div class="model-desc">${esc(m.description || '')}</div>
+            <div class="model-meta">${sizeBadge}${ramBadge}${ctxBadge}${installedBadge}</div>
+            <div class="model-actions">${actionBtn}</div>
+        </div>`;
+}
+
+async function installModel(modelId, modelName, baseUrl) {
+    baseUrl = baseUrl || 'http://localhost:11434';
+    pendingInstallModel = { id: modelId, name: modelName, baseUrl };
+
+    // Reset modal state
+    document.getElementById('install-model-name').textContent = modelName;
+    document.getElementById('install-status-text').textContent = 'Connexion à Ollama…';
+    document.getElementById('install-percent').textContent = '0%';
+    document.getElementById('install-bar').style.width = '0%';
+    document.getElementById('install-total').textContent = '';
+    document.getElementById('install-done').style.display = 'none';
+    document.getElementById('install-error').style.display = 'none';
+    document.getElementById('install-activate-btn').style.display = 'none';
+    openModal('modal-install');
+
+    try {
+        const resp = await fetch(API + '/ollama/pull', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ model: modelId, base_url: baseUrl })
+        });
+
+        if (!resp.ok) throw new Error('Erreur HTTP ' + resp.status);
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop();
+
+            for (const line of lines) {
+                if (!line.startsWith('data:')) continue;
+                try {
+                    const data = JSON.parse(line.slice(5).trim());
+                    if (data.status === 'done') {
+                        document.getElementById('install-bar').style.width = '100%';
+                        document.getElementById('install-percent').textContent = '100%';
+                        document.getElementById('install-status-text').textContent = 'Installation terminée !';
+                        document.getElementById('install-done').style.display = 'flex';
+                        document.getElementById('install-activate-btn').style.display = 'block';
+                        installedModels.push(modelId);
+                        renderCatalog();
+                    } else if (data.status === 'error') {
+                        throw new Error(data.message || 'Erreur inconnue');
+                    } else {
+                        const pct = data.percent || 0;
+                        document.getElementById('install-bar').style.width = pct + '%';
+                        document.getElementById('install-percent').textContent = Math.round(pct) + '%';
+                        document.getElementById('install-status-text').textContent = data.status || 'Téléchargement…';
+                        if (data.total) document.getElementById('install-total').textContent = data.total;
+                    }
+                } catch (parseErr) {
+                    if (parseErr.message && parseErr.message !== 'SyntaxError') {
+                        throw parseErr;
+                    }
+                }
+            }
+        }
+    } catch (err) {
+        document.getElementById('install-error').style.display = 'flex';
+        document.getElementById('install-error-msg').textContent = err.message;
+    }
+}
+
+async function activateInstalledModel() {
+    if (!pendingInstallModel) return;
+    await activateOllamaModel(pendingInstallModel.id, pendingInstallModel.name, pendingInstallModel.baseUrl);
+    closeModal('modal-install');
+}
+
+async function activateOllamaModel(modelId, modelName, baseUrl) {
+    baseUrl = baseUrl || 'http://localhost:11434';
+    // Create a provider entry and activate it
+    const res = await api('/ai-providers', {
+        method: 'POST',
+        body: JSON.stringify({
+            name: 'Ollama — ' + modelName,
+            provider: 'ollama',
+            api_key: '',
+            model_name: modelId,
+            base_url: baseUrl,
+            is_active: true
+        })
+    });
+    if (res.success) {
+        // Activate it
+        await api('/ai-providers/' + res.id + '/activate', { method: 'POST' });
+        toast('Modèle "' + modelName + '" activé !');
+        loadProviders();
+    } else {
+        toast(res.detail || 'Erreur activation', 'error');
+    }
+}
+
+async function deleteOllamaModel(modelId) {
+    if (!confirm('Désinstaller ' + modelId + ' ? (libère l\'espace disque)')) return;
+    const res = await api('/ollama/model', {
+        method: 'DELETE',
+        body: JSON.stringify({ model: modelId })
+    });
+    if (res.success) {
+        toast('Modèle supprimé');
+        installedModels = installedModels.filter(m => !m.startsWith(modelId.split(':')[0]));
+        checkOllamaStatus();
+    } else {
+        toast('Erreur suppression', 'error');
+    }
+}
+
+function quickAddCloudModel(modelId, modelName, provider) {
+    // Pre-fill the add-provider modal for cloud free models
+    openTab('tab-configured');
+    openModal('modal-add-provider');
+    const form = document.getElementById('form-add-provider');
+    form.querySelector('[name="name"]').value = modelName;
+    form.querySelector('[name="model_name"]').value = modelId;
+    const sel = document.getElementById('provider-select');
+    sel.value = provider;
+    onProviderChange();
+    document.getElementById('provider-hint').textContent = 'Modèle gratuit — obtenez une clé API sur le site du fournisseur.';
+}
+
+// ── HELPERS ──
+function esc(s) { return (s||'').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// Auto-load dashboard on page init
+loadDashboard();
+</script>
+</body>
+</html>

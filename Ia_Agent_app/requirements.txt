@@ -1,0 +1,42 @@
+# ══════════════════════════════════════════
+#   QueryGuard — Dépendances Python
+# ══════════════════════════════════════════
+
+# Framework web
+fastapi
+uvicorn[standard]
+gunicorn
+python-multipart
+
+# Base de données
+psycopg2-binary
+sqlalchemy
+
+# Authentification
+python-jose[cryptography]
+passlib[bcrypt]==1.7.4
+bcrypt==4.0.1
+
+# Validation
+pydantic[email]
+
+# NLP (français)
+spacy
+# preshed 3.0.13+ fait planter spaCy sous Windows (OverflowError dans le tokenizer)
+preshed<3.0.13; sys_platform == "win32"
+# Après installation : py -m spacy download fr_core_news_md
+
+# HTTP client
+httpx
+requests
+
+# Templates
+jinja2
+
+# Configuration
+python-dotenv
+
+# Utilitaires
+python-dateutil
+pytz
+loguru

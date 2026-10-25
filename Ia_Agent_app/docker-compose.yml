@@ -1,0 +1,83 @@
+version: '3.9'
+
+# ══════════════════════════════════════════
+#   QueryGuard — Docker Compose
+#   Usage: docker compose up -d
+# ══════════════════════════════════════════
+
+services:
+
+  # ── Application QueryGuard ──
+  queryguard:
+    build: .
+    container_name: queryguard_app
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      - ENVIRONMENT=prod
+      - DB_HOST=postgres
+      - DB_NAME=${DB_NAME:-queryguard}
+      - DB_USER=${DB_USER:-postgres}
+      - DB_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      - ODOO_DB_HOST=${ODOO_DB_HOST:-odoo-db}
+      - ODOO_DB_PORT=${ODOO_DB_PORT:-5432}
+      - ODOO_DB_NAME=${ODOO_DB_NAME:-odoo}
+      - ODOO_DB_USER=${ODOO_DB_USER:-postgres}
+      - ODOO_DB_PASSWORD=${ODOO_DB_PASSWORD:?Set ODOO_DB_PASSWORD in .env}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - MISTRAL_API_KEY=${MISTRAL_API_KEY:-}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://ollama:11434}
+      - CORS_ORIGINS=${CORS_ORIGINS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./logs:/app/logs
+    networks:
+      - qg-network
+
+  # ── Base de données application ──
+  postgres:
+    image: postgres:16-alpine
+    container_name: queryguard_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-queryguard}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - qg-network
+
+  # ── Ollama (IA gratuite, locale) — optionnel ──
+  ollama:
+    image: ollama/ollama:latest
+    container_name: queryguard_ollama
+    restart: unless-stopped
+    profiles:
+      - ollama   # Activez avec: docker compose --profile ollama up
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+    networks:
+      - qg-network
+
+volumes:
+  postgres_data:
+  ollama_data:
+
+networks:
+  qg-network:
+    driver: bridge
