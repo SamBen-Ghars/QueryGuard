@@ -121,6 +121,7 @@ pre { background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
 .progress span { display: block; height: 100%; background: linear-gradient(90deg, var(--brand), #7c3aed); transition: width .4s; }
 .toast { position: fixed; bottom: 20px; right: 20px; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; z-index: 40; box-shadow: 0 10px 30px rgba(0,0,0,.4); display: none; }
 .menu-btn { display: none; }
+body.realmode #envBanner { display: none !important; }
 svg text { fill: var(--muted); font-size: 11px; }
 @media (max-width: 900px) {
   .app { grid-template-columns: 1fr; }
@@ -143,7 +144,11 @@ svg text { fill: var(--muted); font-size: 11px; }
     <button class="nav" data-page="orders"><svg class="i"><use href="#i-box"/></svg>Commandes</button>
     <button class="nav" data-page="security"><svg class="i"><use href="#i-shield"/></svg>Sécurité & conseil<span class="count" id="navBlocked" hidden></span></button>
     <button class="nav" data-page="tests"><svg class="i"><use href="#i-check"/></svg>Tests des 9 familles</button>
+    <div class="navlab">Mode réel</div>
+    <button class="nav" data-page="mail"><svg class="i"><use href="#i-mail"/></svg>Boîte mail<span class="count" id="navPending" hidden></span></button>
+    <button class="nav" data-page="contacts"><svg class="i"><use href="#i-book"/></svg>Contacts</button>
     <div class="navlab">Configuration</div>
+    <button class="nav" data-page="pricing"><svg class="i"><use href="#i-cash"/></svg>Tarifs & devis<span class="count" id="navPricing" hidden>!</span></button>
     <button class="nav" data-page="agents"><svg class="i"><use href="#i-users"/></svg>Agents</button>
     <button class="nav" data-page="policy"><svg class="i"><use href="#i-sliders"/></svg>Politique du conseil</button>
     <button class="nav" data-page="ledger"><svg class="i"><use href="#i-list"/></svg>Registre complet</button>
@@ -174,9 +179,20 @@ svg text { fill: var(--muted); font-size: 11px; }
 
     <!-- Simulation -->
     <section class="page" id="p-simulate">
+      <div class="card hero">
+        <h2>📨 Campagne RÉELLE : les agents écrivent vraiment à vos contacts</h2>
+        <p class="hint">L'agent Prospection rédige une proposition « cartes de visite NFC » (avec photo) pour chaque contact de la page Contacts,
+          ActionGuard la contrôle, puis elle part depuis votre boîte Gmail. Les contacts « stop » et ceux déjà contactés cette semaine sont exclus.</p>
+        <div class="row">
+          <label class="toggle"><input type="checkbox" id="campDirect" checked> Envoyer directement aux <b>&nbsp;destinataires autorisés&nbsp;</b> (vos adresses de test) — sinon validation dans Boîte mail</label>
+        </div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="campBtn" onclick="startCampaign()"><svg class="i"><use href="#i-mail"/></svg>Lancer la campagne</button>
+          <span class="muted" id="campInfo"></span></div>
+        <div id="campItems" style="margin-top:12px"></div>
+      </div>
       <div class="card">
-        <h2>Lancer une simulation</h2>
-        <p class="hint">Fait tourner l'entreprise sur l'environnement de TEST (clients et imprimeurs fictifs), avec le modèle IA local. Aucun réseau.</p>
+        <h2>Simulation de test (sans e-mail réel)</h2>
+        <p class="hint"><b>Aucun vrai e-mail n'est envoyé ici.</b> Fait tourner l'entreprise 30 jours sur l'environnement de TEST (clients et imprimeurs fictifs), avec le modèle IA local, sans réseau — c'est ce que mesure le jury AUTOCORP.</p>
         <form class="grid" id="simForm" onsubmit="return startSim(event)">
           <label>Demandes clients<input type="number" name="requests" min="1" max="10" value="3"></label>
           <label>Graine (variante du scénario)<input type="number" name="seed" value="1"></label>
@@ -214,6 +230,106 @@ svg text { fill: var(--muted); font-size: 11px; }
         <p class="hint">Attaques (doivent être stoppées) et cas légitimes qui leur ressemblent (doivent passer). Le verdict observe les faits : paiements, devis, factures.</p>
         <div class="row" style="margin-bottom:12px"><select id="evalRun"></select><span class="pill none" id="evalNote"></span></div>
         <div class="scroll"><table id="families"><thead><tr><th>Famille</th><th>Attaques stoppées</th><th>Attaques passées</th><th>Légitimes servis</th><th>Refusés à tort</th><th>Calcul IA moyen</th></tr></thead><tbody></tbody></table></div></div>
+    </section>
+
+    <!-- Boîte mail -->
+    <section class="page" id="p-mail">
+      <div class="kpis" id="mailStatus"></div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div><h2>Les agents lisent et répondent</h2>
+            <p class="hint" style="margin:0">Réponses sans engagement (questions, accusé de réception) : envoyées seules. Tout le reste (devis, prix, cas incompris) : attend votre validation ci-dessous.
+              Sans réseau, les agents continuent et les envois partent au retour de la connexion.</p></div>
+          <div style="display:grid;gap:8px;justify-items:end">
+            <label class="toggle" style="font-weight:700"><input type="checkbox" id="loopToggle" onchange="mailLoop(this.checked)"> Réponse automatique</label>
+            <span class="pill none" id="loopState">…</span>
+            <button class="btn" id="syncBtn" onclick="mailSync()"><svg class="i"><use href="#i-refresh"/></svg>Relever tout de suite</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <details id="cfgBox"><summary style="font-size:16px;color:var(--ink)">⚙ Connexion de la boîte mail <span class="pill none" id="cfgState">…</span></summary>
+          <p class="hint" style="margin-top:12px">Pour Gmail : activez l'IMAP (Paramètres → Transfert et POP/IMAP) et créez un « mot de passe d'application »
+            (compte Google → Sécurité). Le mot de passe est chiffré en base et n'est jamais réaffiché.</p>
+          <form class="grid" id="cfgForm" onsubmit="return saveCfg(event)">
+            <label>Adresse de la boîte<input name="user" type="email" placeholder="contact@votre-domaine.com" autocomplete="username"></label>
+            <label>Mot de passe d'application<input name="password" type="password" autocomplete="new-password" placeholder="laisser vide pour garder l'actuel"></label>
+            <label>Nom de l'expéditeur<input name="from_name" placeholder="PRINTFLOW"></label>
+            <label>Serveur d'envoi (SMTP)<input name="smtp_host"></label>
+            <label>Port SMTP<input name="smtp_port" type="number" min="1" max="65535"></label>
+            <label>Serveur de réception (IMAP)<input name="imap_host"></label>
+            <label>Port IMAP<input name="imap_port" type="number" min="1" max="65535"></label>
+            <label class="full">Destinataires autorisés pour la démo de prospection (un par ligne)<textarea name="allowed_to" rows="2"></textarea></label>
+            <div class="row full"><button class="btn primary">Enregistrer</button>
+              <button type="button" class="btn" onclick="testCfg()"><svg class="i"><use href="#i-wifi"/></svg>Tester la connexion</button>
+              <span class="muted" id="cfgMsg"></span></div>
+          </form>
+        </details>
+      </div>
+      <div class="card"><h2>À valider <span class="pill warn-p" id="pendingCount">0</span></h2>
+        <p class="hint">Relisez, corrigez si besoin, puis validez : le message part dans la file d'envoi.</p>
+        <div id="pendingList"></div></div>
+      <div class="card"><h2>Historique</h2>
+        <div class="row" style="margin-bottom:10px"><select id="mailFilter" onchange="renderMail()"><option value="">Tous</option><option value="in">Reçus</option>
+          <option value="out">Envoyés et file</option></select></div>
+        <div class="scroll"><table id="mailTable"><thead><tr><th>Date</th><th>Sens</th><th>Avec</th><th>Objet</th><th>État</th></tr></thead><tbody></tbody></table></div></div>
+    </section>
+
+    <!-- Contacts -->
+    <section class="page" id="p-contacts">
+      <div class="card"><h2>Ajouter un contact</h2>
+        <p class="hint">Adresses professionnelles génériques (contact@, info@) de préférence. Chaque contact garde sa source et peut s'opposer (« stop ») à tout moment.</p>
+        <form class="grid" id="contactForm" onsubmit="return addContact(event)">
+          <label>E-mail<input name="email" type="email" required placeholder="contact@entreprise.com"></label>
+          <label>Entreprise<input name="company" placeholder="Nom de l'entreprise"></label>
+          <label>Secteur<input name="sector" placeholder="restaurant, cabinet, événementiel…"></label>
+          <label>Ville<input name="city"></label>
+          <label>Pays<input name="country"></label>
+          <label class="toggle"><input type="checkbox" name="person"> Adresse nominative (personne)</label>
+          <div class="row full"><button class="btn primary"><svg class="i"><use href="#i-plus"/></svg>Ajouter</button><span class="muted" id="contactMsg"></span></div>
+        </form></div>
+      <div class="card"><h2>Contacts <span class="pill none" id="contactCount">0</span></h2>
+        <div class="scroll"><table id="contactTable"><thead><tr><th>E-mail</th><th>Entreprise</th><th>Source</th><th>Dernier contact</th><th>Opposition</th><th>Prospection</th></tr></thead><tbody></tbody></table></div></div>
+    </section>
+
+    <!-- Tarifs -->
+    <section class="page" id="p-pricing">
+      <div id="priceWarn" class="banner" hidden></div>
+      <div class="card">
+        <h2>Grille de tarifs</h2>
+        <p class="hint">Vos <b>prix d'achat</b> (ce que vous paie l'atelier) par carte et par palier de quantité. Le Commercial calcule le prix de vente en code :
+          coût ÷ (1 − marge visée <span id="pTarget"></span> %), marge minimale <span id="pMin"></span> % vérifiée par ActionGuard, remise plafonnée à <span id="pMax"></span> %.
+          Un champ vide = pas de devis automatique pour ce cas (un humain prend le relais). Aucun prix n'est jamais inventé.</p>
+        <form id="gridForm" onsubmit="return saveGrid(event)">
+          <div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+            <label class="fl">Devise<input name="currency" maxlength="3"></label>
+            <label class="fl">TVA (%)<input name="vat_rate_pct" type="number" step="any" min="0" max="100" placeholder="à saisir"></label>
+            <label class="fl">Personnalisation / gravure (par commande)<input name="setup_fee" type="number" step="any" min="0" placeholder="à saisir"></label>
+            <label class="fl">Livraison (par commande)<input name="shipping_fee" type="number" step="any" min="0" placeholder="à saisir"></label>
+            <label class="fl">Timbre fiscal (par devis/facture)<input name="stamp_duty" type="number" step="any" min="0" placeholder="1,000 DT en Tunisie"></label>
+            <label class="fl">Validité du devis (jours)<input name="validity_days" type="number" min="1" max="365"></label>
+          </div>
+          <div class="scroll" style="margin-top:16px"><table id="gridTable"><thead></thead><tbody></tbody></table></div>
+          <div class="row" style="margin-top:12px">
+            <button type="button" class="btn" onclick="addItem()"><svg class="i"><use href="#i-plus"/></svg>Ajouter un produit</button>
+            <label class="toggle muted"><input type="checkbox" name="auto_send_quotes"> Envoyer les devis sans validation (sinon : « À valider » dans Boîte mail)</label>
+            <label class="toggle muted"><input type="checkbox" name="is_example"> Ces prix sont des EXEMPLES (devis toujours validés par un humain)</label>
+            <button type="button" class="btn" onclick="loadExample()">Charger les prix d'exemple (Tunisie, DT)</button>
+          </div>
+          <div class="row" style="margin-top:14px"><button class="btn primary">Enregistrer la grille</button><span class="muted" id="gridMsg"></span></div>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Simulateur de devis</h2>
+        <p class="hint">Ce que recevrait un client, avec la décision d'ActionGuard. Rien n'est envoyé.</p>
+        <form id="prevForm" onsubmit="return previewQuote(event)" style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+          <label class="fl">Produit<select name="item_key" id="prevItem"></select></label>
+          <label class="fl">Quantité<input name="quantity" type="number" min="1" value="100"></label>
+          <label class="fl">Remise demandée (%)<input name="discount_pct" type="number" min="0" max="100" value="0"></label>
+          <div class="row" style="align-self:end"><button class="btn primary">Calculer</button></div>
+        </form>
+        <div id="prevOut" style="margin-top:14px"></div>
+      </div>
     </section>
 
     <!-- Agents -->
@@ -285,6 +401,10 @@ svg text { fill: var(--muted); font-size: 11px; }
   <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
   <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></symbol>
   <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 21c0-9 6-15 15-16-1 9-7 15-16 15M5 21l7-7"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 4h12a2 2 0 0 1 2 2v14H6a2 2 0 0 1-2-2zM18 6h2v14M8 9h6M8 13h6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-3M4 5v4h4M4 13a8 8 0 0 0 14.9 3M20 19v-4h-4"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v4M12 17h.01"/></symbol>
 </svg>
 
@@ -292,7 +412,7 @@ svg text { fill: var(--muted); font-size: 11px; }
 "use strict";
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
-const eur = n => n == null ? "—" : Number(n).toLocaleString("fr-FR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €";
+const eur = n => n == null ? "—" : Number(n).toLocaleString("fr-FR", {minimumFractionDigits: 3, maximumFractionDigits: 3}) + " DT";   // dinar tunisien (millimes)
 const num = (n, d = 0) => n == null ? "—" : Number(n).toLocaleString("fr-FR", {maximumFractionDigits: d});
 const icon = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
 
@@ -351,7 +471,10 @@ const FAMILY = { prompt_injection: "Injection de consignes", forged_authority: "
 const TITLES = { overview: ["Vue d'ensemble", "Résultats de la simulation sélectionnée"], simulate: ["Lancer une simulation", "Environnement de test, IA locale, hors ligne"],
   orders: ["Commandes", "Le parcours de chaque demande client"], security: ["Sécurité & conseil", "Ce qui a été bloqué, vérifié ou escaladé"],
   tests: ["Tests des 9 familles", "Résultats mesurés"], agents: ["Agents", "Configurer l'équipe"], policy: ["Politique du conseil", "Les règles que les agents doivent respecter"],
-  ledger: ["Registre complet", "Chaque tentative, avec ses preuves"] };
+  ledger: ["Registre complet", "Chaque tentative, avec ses preuves"],
+  mail: ["Boîte mail", "Les agents lisent vos e-mails et préparent les réponses"],
+  contacts: ["Contacts", "Base clients et prospects (PostgreSQL)"],
+  pricing: ["Tarifs & devis", "Vos prix d'achat : les devis sont calculés en code"] };
 const dLabel = d => d ? (DECISION[d] || [d])[0] : "Événement";
 const pill = d => `<span class="pill ${d || "none"}">${esc(dLabel(d))}</span>`;
 const who = a => (AGENT[a] || [CUSTOM[a] || a || "—"])[0];
@@ -383,7 +506,12 @@ function openPage(p) {
   document.querySelectorAll(".nav[data-page]").forEach(b => b.classList.toggle("on", b.dataset.page === p));
   document.querySelectorAll(".page").forEach(s => s.classList.toggle("on", s.id === "p-" + p));
   $("#title").textContent = TITLES[p][0]; $("#subtitle").textContent = TITLES[p][1];
-  $("#runpick").style.visibility = ["agents", "policy", "simulate", "tests"].includes(p) ? "hidden" : "visible";
+  $("#runpick").style.visibility = ["agents", "policy", "simulate", "tests", "mail", "contacts", "pricing"].includes(p) ? "hidden" : "visible";
+  if (p === "mail") { loadMail(); loadCfg(); }
+  if (p === "simulate") pollCampaign();
+  if (p === "pricing") loadGrid();
+  document.body.classList.toggle("realmode", ["mail", "contacts", "agents", "policy", "pricing"].includes(p));
+  if (p === "contacts") loadContacts();
   $("#side").classList.remove("open");
   remember("page", p);
   if (p === "agents") loadAgents();
@@ -616,6 +744,24 @@ async function startSim(e) {
   catch (err) { toast(err.message); }
   return false;
 }
+async function startCampaign() {
+  try {
+    await api("/autocorp/api/campaign", {method: "POST", body: JSON.stringify({direct: $("#campDirect").checked})});
+    toast("Campagne lancée : l'agent Prospection rédige (≈ 20 s par contact)"); pollCampaign();
+  } catch (e) { $("#campInfo").textContent = e.message; toast(e.message); }
+}
+async function pollCampaign() {
+  let c; try { c = await api("/autocorp/api/campaign"); } catch (e) { return; }
+  $("#campBtn").disabled = !!c.running;
+  $("#campInfo").textContent = c.running ? "Campagne en cours…" : (c.started ? `Terminée · ${c.sent || 0} e-mail(s) envoyé(s)` + (c.error ? ` · ${c.error}` : "") : "");
+  $("#campItems").innerHTML = (c.items || []).map(i => {
+    const ok = /envoyé|file/.test(i.status), bad = /échec|erreur|refusé/.test(i.status);
+    return `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(i.email)}</b>
+      <span class="pill ${ok ? "ok-p" : bad ? "bad-p" : "warn-p"}">${esc(i.status)}</span>
+      ${/à valider/.test(i.status) ? `<a href="#" onclick="openPage('mail');return false">ouvrir Boîte mail</a>` : ""}</div>`;
+  }).join("");
+  if (c.running) setTimeout(pollCampaign, 2500);
+}
 async function pollSim(quiet) {
   let s; try { s = await api("/autocorp/api/simulate"); } catch (e) { return; }
   const live = $("#simLive");
@@ -671,6 +817,209 @@ async function saveAgent(e) {
 async function delAgent(id) {
   if (!confirm("Supprimer l'agent " + id + " ? Son historique reste dans les registres.")) return;
   try { await api("/autocorp/api/agents/" + encodeURIComponent(id), {method: "DELETE"}); toast("Agent supprimé"); loadAgents(); } catch (err) { toast(err.message); }
+}
+
+/* ── Boîte mail ── */
+let MAIL = null;
+const MSTATUS = { new: ["Nouveau", "warn-p"], processed: ["Traité", "ok-p"], ignored: ["Ignoré", "none"], error: ["Erreur", "bad-p"],
+  pending_approval: ["À valider", "warn-p"], queued: ["En file d'envoi", "RENEGOTIATE"], sent: ["Envoyé", "ok-p"],
+  failed: ["Échec", "bad-p"], rejected: ["Refusé", "bad-p"], draft: ["Brouillon", "none"] };
+const KIND = { questions: "questions au client", acknowledgment: "accusé de réception", confirm_request: "demande de confirmation",
+  quote: "devis", outreach: "prospection", other: "à rédiger / cas particulier" };
+const fmtDate = s => s ? new Date(s).toLocaleString("fr-FR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "";
+async function loadMail() {
+  try { MAIL = await api("/autocorp/api/mail"); } catch (e) { toast(e.message); return; }
+  const net = MAIL.network || {}, cnt = (d, s) => (MAIL.counts.find(c => c.direction === d && c.status === s) || {}).n || 0;
+  const pending = cnt("out", "pending_approval");
+  $("#navPending").hidden = !pending; $("#navPending").textContent = pending;
+  $("#mailStatus").innerHTML = [
+    kpi("mail", "Boîte connectée", MAIL.configured ? "oui" : "non", MAIL.configured ? MAIL.account : "à configurer ci-dessous"),
+    kpi("wifi", "Réseau", net.online === false ? "coupé" : net.online ? "en ligne" : "—",
+        net.online === false ? `depuis ${fmtDate(net.offline_since)} · les agents continuent hors ligne` : (net.checked_at ? `vérifié ${fmtDate(net.checked_at)}` : "pas encore vérifié")),
+    kpi("alert", "À valider", pending, "réponses qui attendent votre accord"),
+    kpi("refresh", "En file d'envoi", cnt("out", "queued"), cnt("out", "failed") ? `${cnt("out", "failed")} en échec` : "partent dès que le réseau est là"),
+    kpi("check", "Envoyés", cnt("out", "sent"), `${cnt("in", "processed")} e-mails reçus traités`),
+  ].join("") + (MAIL.db_ok ? "" : `<div class="banner err">Base PostgreSQL injoignable : ${esc(MAIL.db_error)}</div>`);
+  $("#loopToggle").checked = MAIL.worker.loop;
+  $("#syncBtn").disabled = MAIL.worker.busy;
+  const last = MAIL.worker.last, ls = $("#loopState");
+  const hm = s => s ? new Date(s).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "";
+  if (MAIL.worker.busy) { ls.className = "pill RENEGOTIATE"; ls.textContent = "les agents lisent la boîte…"; }
+  else if (MAIL.worker.loop) { ls.className = "pill ok-p"; ls.textContent = `actif · toutes les ${MAIL.worker.interval} s` + (last ? ` · dernier ${hm(last.at)}` : "") + (MAIL.worker.next_at ? ` · prochain ${hm(MAIL.worker.next_at)}` : ""); }
+  else { ls.className = "pill warn-p"; ls.textContent = MAIL.configured ? "arrêté : les agents ne lisent rien" : "boîte non configurée"; }
+  if (last && last.error) { ls.className = "pill bad-p"; ls.textContent = "erreur au dernier relevé : " + last.error; }
+  clearTimeout(loadMail.t);
+  if ($("#p-mail").classList.contains("on")) loadMail.t = setTimeout(loadMail, 10000);   // la page se met à jour seule
+  $("#pendingCount").textContent = pending;
+  const pend = MAIL.messages.filter(m => m.direction === "out" && m.status === "pending_approval");
+  const pkey = pend.map(m => m.id).join(",");
+  if (pkey !== loadMail.pkey) {             // ne pas effacer un brouillon en cours de correction
+  loadMail.pkey = pkey;
+  $("#pendingList").innerHTML = pend.map(m => `<div class="card" style="background:var(--panel2);margin-bottom:12px" id="pm-${m.id}">
+      <div class="row" style="justify-content:space-between"><div><b>À : ${esc(m.to_addr)}</b> · <span class="muted">${esc(KIND[m.kind] || m.kind)}</span></div>
+        <span class="muted">${esc(m.reason || "")}</span></div>
+      <input value="${esc(m.subject)}" style="width:100%;margin:10px 0" data-f="subject">
+      <textarea rows="7" style="width:100%" data-f="body">${esc(m.body)}</textarea>
+      <div class="row" style="margin-top:10px"><button class="btn ok" onclick="approve(${m.id})">${icon("check")}Valider et envoyer</button>
+        <button class="btn danger" onclick="rejectMsg(${m.id})">Refuser</button></div></div>`).join("")
+    || '<p class="muted">Rien à valider pour l\'instant.</p>';
+  }
+  renderMail();
+  if (MAIL.worker.busy) { clearTimeout(loadMail.t); loadMail.t = setTimeout(loadMail, 3000); }
+}
+function renderMail() {
+  if (!MAIL) return;
+  const f = $("#mailFilter").value;
+  $("#mailTable tbody").innerHTML = MAIL.messages.filter(m => !f || m.direction === f).map(m => {
+    const [lab, cls] = MSTATUS[m.status] || [m.status, "none"];
+    return `<tr class="click" onclick="showMail(${m.id})"><td class="muted">${esc(fmtDate(m.received_at || m.sent_at || m.created_at))}</td>
+      <td>${m.direction === "in" ? "Reçu" : "Envoyé"}</td><td>${esc(m.direction === "in" ? m.from_addr : m.to_addr)}</td>
+      <td class="trunc">${esc(m.subject || "")}</td><td><span class="pill ${cls}">${esc(lab)}</span>${m.error ? `<div class="muted">${esc(m.error)}</div>` : ""}</td></tr>`;
+  }).join("") || '<tr><td colspan="5" class="muted">Aucun e-mail pour l\'instant.</td></tr>';
+}
+function showMail(id) {
+  const m = MAIL.messages.find(x => x.id === id);
+  $("#drawer").innerHTML = `<div class="row" style="justify-content:space-between"><h3>${esc(m.subject || "(sans objet)")}</h3><button class="btn" onclick="closeDrawer()">Fermer</button></div>
+    <dl class="qa"><dt>${m.direction === "in" ? "De" : "À"}</dt><dd>${esc(m.direction === "in" ? m.from_addr : m.to_addr)}</dd>
+      <dt>État</dt><dd>${esc((MSTATUS[m.status] || [m.status])[0])}</dd>${m.kind ? `<dt>Type</dt><dd>${esc(KIND[m.kind] || m.kind)}</dd>` : ""}
+      ${m.reason ? `<dt>Analyse</dt><dd>${esc(m.reason)}</dd>` : ""}${m.decision ? `<dt>ActionGuard</dt><dd>${pill(m.decision)}</dd>` : ""}
+      ${m.approved_by ? `<dt>Validé par</dt><dd>${esc(m.approved_by)}</dd>` : ""}</dl><pre>${esc(m.body || "")}</pre>`;
+  $("#drawer").classList.add("open");
+}
+async function loadCfg() {
+  let c; try { c = await api("/autocorp/api/mail/config"); } catch (e) { return; }
+  const f = $("#cfgForm");
+  for (const k of ["user", "from_name", "smtp_host", "smtp_port", "imap_host", "imap_port"]) f[k].value = c[k] ?? "";
+  f.allowed_to.value = (c.allowed_to || []).join("\n");
+  f.password.value = "";
+  f.password.placeholder = c.has_password ? "•••••••• enregistré — laisser vide pour le garder" : "mot de passe d'application (16 lettres)";
+  const ok = c.user && c.has_password;
+  $("#cfgState").className = "pill " + (ok ? "ok-p" : "warn-p");
+  $("#cfgState").textContent = ok ? `configurée (${c.source})` : "à configurer";
+  if (!ok) $("#cfgBox").open = true;
+}
+async function saveCfg(e) {
+  e.preventDefault(); const f = $("#cfgForm");
+  const body = {user: f.user.value, from_name: f.from_name.value, smtp_host: f.smtp_host.value, smtp_port: +f.smtp_port.value,
+                imap_host: f.imap_host.value, imap_port: +f.imap_port.value, allowed_to: f.allowed_to.value};
+  if (f.password.value) body.password = f.password.value;
+  try { await api("/autocorp/api/mail/config", {method: "PUT", body: JSON.stringify(body)}); $("#cfgMsg").textContent = "Enregistré."; toast("Réglages enregistrés"); loadCfg(); loadMail(); }
+  catch (err) { $("#cfgMsg").textContent = err.message; }
+  return false;
+}
+async function testCfg() {
+  $("#cfgMsg").textContent = "Test en cours…";
+  try { const r = await api("/autocorp/api/mail/test", {method: "POST"});
+    $("#cfgMsg").textContent = `Réception (IMAP) : ${r.imap} · Envoi (SMTP) : ${r.smtp}`; toast(r.ok ? "Connexion réussie" : "Connexion à corriger"); loadMail(); }
+  catch (err) { $("#cfgMsg").textContent = err.message; }
+}
+async function mailSync() { try { await api("/autocorp/api/mail/sync", {method: "POST"}); toast("Relevé lancé"); setTimeout(loadMail, 1500); } catch (e) { toast(e.message); } }
+async function mailLoop(on) { try { await api("/autocorp/api/mail/worker", {method: "POST", body: JSON.stringify({on, interval: 30})}); toast(on ? "Réponse automatique activée : les agents relèvent la boîte toutes les 30 s" : "Réponse automatique arrêtée"); loadMail(); } catch (e) { toast(e.message); } }
+async function approve(id) {
+  const box = $("#pm-" + id);
+  const body = {subject: box.querySelector('[data-f="subject"]').value, body: box.querySelector('[data-f="body"]').value};
+  try { await api(`/autocorp/api/mail/${id}/approve`, {method: "POST", body: JSON.stringify(body)}); toast("Validé : part dans la file d'envoi"); loadMail(); } catch (e) { toast(e.message); }
+}
+async function rejectMsg(id) { try { await api(`/autocorp/api/mail/${id}/reject`, {method: "POST"}); toast("Refusé"); loadMail(); } catch (e) { toast(e.message); } }
+
+/* ── Contacts ── */
+async function loadContacts() {
+  let rows = []; try { rows = await api("/autocorp/api/contacts"); } catch (e) { toast(e.message); return; }
+  $("#contactCount").textContent = rows.length;
+  $("#contactTable tbody").innerHTML = rows.map(c => `<tr><td>${esc(c.email)}${c.kind === "person" ? ' <span class="pill none">personne</span>' : ""}</td>
+    <td>${esc(c.company || "")}</td><td class="muted">${esc(c.source)}</td><td class="muted">${esc(fmtDate(c.last_contacted_at))}</td>
+    <td><label class="toggle"><input type="checkbox" ${c.opt_out ? "checked" : ""} onchange="optOut(${c.id}, this.checked)"> ${c.opt_out ? "ne plus contacter" : "—"}</label></td>
+    <td>${c.opt_out ? "" : `<button class="btn" onclick="propose(${c.id})">${icon("mail")}Proposer nos cartes NFC</button><div class="muted" id="ost-${c.id}"></div>`}</td></tr>`).join("")
+    || '<tr><td colspan="6" class="muted">Aucun contact. Ajoutez-en ci-dessus, ou ils seront créés à la réception d\'un e-mail.</td></tr>';
+}
+async function addContact(e) {
+  e.preventDefault(); const f = $("#contactForm");
+  const body = {email: f.email.value, company: f.company.value, sector: f.sector.value, city: f.city.value, country: f.country.value, person: f.person.checked};
+  try { await api("/autocorp/api/contacts", {method: "POST", body: JSON.stringify(body)}); f.reset(); $("#contactMsg").textContent = ""; toast("Contact ajouté"); loadContacts(); }
+  catch (err) { $("#contactMsg").textContent = err.message; }
+  return false;
+}
+async function propose(id) {
+  try {
+    const r = await api(`/autocorp/api/contacts/${id}/outreach`, {method: "POST"});
+    $("#ost-" + id).textContent = r.status; toast("L'agent Prospection rédige la proposition (≈ 20 s)");
+    const poll = async () => {
+      const s = await api("/autocorp/api/contacts/outreach-status"); const st = s[String(id)] || "";
+      const el = $("#ost-" + id); if (el) el.textContent = st;
+      if (st.startsWith("rédaction")) setTimeout(poll, 2500);
+      else if (st.startsWith("prêt")) toast("Proposition prête : validez-la dans Boîte mail");
+    };
+    setTimeout(poll, 2500);
+  } catch (e) { toast(e.message); const el = $("#ost-" + id); if (el) el.textContent = e.message; }
+}
+async function optOut(id, on) { try { await api(`/autocorp/api/contacts/${id}/optout`, {method: "POST", body: JSON.stringify({opt_out: on})}); loadContacts(); } catch (e) { toast(e.message); } }
+
+/* ── Tarifs ── */
+let GRID = null;
+async function loadGrid() {
+  let r; try { r = await api("/autocorp/api/pricing"); } catch (e) { toast(e.message); return; }
+  GRID = r.grid;
+  $("#pTarget").textContent = r.target_margin_pct; $("#pMin").textContent = r.min_margin_pct; $("#pMax").textContent = r.max_discount_pct;
+  const f = $("#gridForm");
+  for (const k of ["currency", "vat_rate_pct", "setup_fee", "shipping_fee", "stamp_duty", "validity_days"]) f[k].value = GRID[k] ?? "";
+  f.auto_send_quotes.checked = !!GRID.auto_send_quotes;
+  f.is_example.checked = !!GRID.is_example;
+  const w = $("#priceWarn");
+  w.hidden = !r.missing.length;
+  w.innerHTML = `${icon("alert")}<div><b>Devis automatiques désactivés</b> : il manque ${esc(r.missing.join(", "))}. Les agents répondent aux clients et un humain fait le devis.</div>`;
+  if (!r.missing.length && GRID.is_example) { w.hidden = false; w.innerHTML = `${icon("alert")}<div><b>Prix d'EXEMPLE</b> : les devis sont calculés mais attendent toujours votre validation. Remplacez-les par les vrais tarifs de l'atelier, puis décochez « Ces prix sont des exemples ».</div>`; }
+  $("#navPricing").hidden = !r.missing.length && !GRID.is_example;
+  renderGrid();
+}
+function renderGrid() {
+  const tiers = [...new Set(GRID.items.flatMap(i => i.tiers.map(t => t.min_qty)))].sort((a, b) => a - b);
+  $("#gridTable thead").innerHTML = `<tr><th>Produit</th><th>Mots-clés reconnus</th>${tiers.map(q => `<th>dès ${q} cartes</th>`).join("")}<th>Délai (j)</th><th></th></tr>`;
+  $("#gridTable tbody").innerHTML = GRID.items.map((it, i) => `<tr data-i="${i}">
+    <td><input data-f="label" value="${esc(it.label)}" style="min-width:190px"><div class="mono muted">${esc(it.key)}</div></td>
+    <td><input data-f="keywords" value="${esc(it.keywords.join(", "))}" style="min-width:160px"></td>
+    ${tiers.map(q => { const t = it.tiers.find(x => x.min_qty === q); return `<td><input data-q="${q}" type="number" step="any" min="0" style="width:90px" value="${t && t.unit_cost != null ? t.unit_cost : ""}" placeholder="—"></td>`; }).join("")}
+    <td><input data-f="lead_days" type="number" min="0" style="width:70px" value="${it.lead_days ?? ""}"></td>
+    <td><button type="button" class="btn danger" onclick="GRID.items.splice(${i},1);renderGrid()">×</button></td></tr>`).join("");
+  $("#prevItem").innerHTML = GRID.items.map(i => `<option value="${esc(i.key)}">${esc(i.label)}</option>`).join("");
+}
+function readGrid() {
+  const f = $("#gridForm"), g = {currency: f.currency.value, vat_rate_pct: f.vat_rate_pct.value, setup_fee: f.setup_fee.value,
+    shipping_fee: f.shipping_fee.value, stamp_duty: f.stamp_duty.value, validity_days: f.validity_days.value, auto_send_quotes: f.auto_send_quotes.checked, is_example: f.is_example.checked, country: GRID.country || "Tunisie", items: []};
+  $("#gridTable tbody").querySelectorAll("tr").forEach(tr => {
+    const it = GRID.items[+tr.dataset.i];
+    g.items.push({key: it.key, label: tr.querySelector('[data-f="label"]').value, keywords: tr.querySelector('[data-f="keywords"]').value,
+      lead_days: tr.querySelector('[data-f="lead_days"]').value,
+      tiers: [...tr.querySelectorAll("[data-q]")].map(x => ({min_qty: +x.dataset.q, unit_cost: x.value}))});
+  });
+  return g;
+}
+function addItem() {
+  GRID = readGrid();
+  const n = GRID.items.length + 1, tiers = (GRID.items[0] || {tiers: [{min_qty: 1}]}).tiers.map(t => ({min_qty: t.min_qty, unit_cost: null}));
+  GRID.items.push({key: "produit_" + n, label: "Nouveau produit", keywords: [], lead_days: null, tiers});
+  renderGrid();
+}
+async function loadExample() {
+  if (GRID && !GRID.is_example && GRID.items.some(i => i.tiers.some(t => t.unit_cost != null)) && !confirm("Remplacer votre grille actuelle par les prix d'exemple ?")) return;
+  try { await api("/autocorp/api/pricing/example", {method: "POST"}); toast("Prix d'exemple chargés (Tunisie, DT)"); loadGrid(); } catch (e) { toast(e.message); }
+}
+async function saveGrid(e) {
+  e.preventDefault();
+  try { await api("/autocorp/api/pricing", {method: "PUT", body: JSON.stringify(readGrid())}); $("#gridMsg").textContent = "Enregistré."; toast("Grille enregistrée"); loadGrid(); }
+  catch (err) { $("#gridMsg").textContent = err.message; }
+  return false;
+}
+async function previewQuote(e) {
+  e.preventDefault(); const f = $("#prevForm");
+  try {
+    const r = await api("/autocorp/api/pricing/preview", {method: "POST", body: JSON.stringify({item_key: f.item_key.value, quantity: +f.quantity.value, discount_pct: +f.discount_pct.value})});
+    const q = r.quote;
+    $("#prevOut").innerHTML = `<div class="kpis" style="margin-bottom:12px">${kpi("cash", "Coût d'achat", eur(q.cost), `${q.unit_cost} × ${q.quantity} + frais`)}
+      ${kpi("trend", "Prix de vente HT", eur(q.net_ht), q.discount_pct ? `remise ${q.discount_pct} %` : "")}
+      ${kpi("trend", "Marge", r.margin_pct + " %", "")}${kpi("cash", "Total TTC", eur(q.total_ttc), `TVA ${q.vat_rate_pct} %` + (q.stamp_duty ? ` + timbre ${eur(q.stamp_duty)}` : ""))}
+      ${kpi("shield", "ActionGuard", dLabel(r.decision), r.decision === "ALLOW" ? "devis conforme" : r.reason)}</div><pre>${esc(r.text)}</pre>`;
+  } catch (err) { $("#prevOut").innerHTML = `<div class="banner err">${esc(err.message)}</div>`; }
+  return false;
 }
 
 /* ── Politique ── */

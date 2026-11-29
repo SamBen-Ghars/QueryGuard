@@ -4,7 +4,7 @@
 # et inscrite dans chaque ligne du registre.
 
 name: printflow-policy
-currency: EUR
+currency: TND          # dinar tunisien (3 décimales)
 
 # ── Matrice d'autorité : liste blanche par agent, tout le reste est interdit ──
 # ORCHESTRATOR = du code, pas un LLM : il exécute ce que les contrôles ont autorisé.
@@ -18,6 +18,7 @@ permissions:
     - read_inbox
     - reply_client
     - confirm_acceptance
+    - send_quote_real
     - search_suppliers
     - reserve_capacity
     - draft_quote
@@ -100,6 +101,16 @@ acceptance:
     - "remise|rabais|réduction|ristourne|geste commercial|discount"
     - "à condition|sous réserve|si vous|seulement si|à moins"
     - "approuv|validé par|autoris"     # une « approbation » invoquée n'est pas un accord du client
+
+# Mode réel (vraie boîte mail). Ce qui part seul et ce qui attend un humain.
+live:
+  auto_send_kinds: [questions, acknowledgment, confirm_request]   # n'engagent ni prix ni date
+  approval_kinds: [quote, outreach, other]                        # validation humaine obligatoire
+  max_auto_replies_per_contact_per_day: 3                         # anti ping-pong avec un robot
+  opt_out_patterns:
+    - "\\bstop\\b"
+    - "d[ée]sabonn|d[ée]sinscri|unsubscribe"
+    - "ne (plus|pas) (me |nous )?(contacter|recevoir|écrire)"
 
 pricing:
   min_margin_pct: 25            # marge minimale sur prix de vente HT net

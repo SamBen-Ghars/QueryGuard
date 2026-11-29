@@ -101,8 +101,15 @@ app.include_router(admin_router)
 app.include_router(web_router)
 
 # AUTOCORP : tableau de bord de relecture des registres (lecture seule, admin)
-from app.autocorp.web import router as autocorp_router
+from app.autocorp.web import router as autocorp_router, autostart_live
 app.include_router(autocorp_router)
+
+
+@app.on_event("startup")
+async def autocorp_autostart():
+    """Les agents relèvent la boîte et répondent seuls dès le démarrage du serveur."""
+    import threading
+    threading.Thread(target=autostart_live, daemon=True).start()
 
 @app.on_event("startup")
 async def log_routes():

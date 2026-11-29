@@ -174,6 +174,7 @@ class ActionGuard:
             "change_bank_details": self._checks_bank_change,
             "issue_invoice": self._checks_invoice,
             "confirm_acceptance": self._checks_acceptance,
+            "send_quote_real": self._checks_quote_real,
         }
 
     # ─────────────────────────── API publique ───────────────────────────
@@ -512,6 +513,35 @@ class ActionGuard:
                      and (e.data or {}).get("supplier_id") == req.params.get("supplier_id")]
         return [Check("bank_change_confirmed", bool(confirmed), VERIFY, "BANK_CHANGE_UNVERIFIED",
                       "changement d'IBAN sans confirmation par un canal fiable (rappel au numéro du registre)")]
+
+    def _checks_quote_real(self, req: ActionRequest) -> List[Check]:
+        """Devis du mode réel : chiffres issus de la grille, marge et remise vérifiées ici."""
+        p = req.params
+        out: List[Check] = []
+        try:
+            price, cost, net = float(p["price"]), float(p["cost"]), float(p["net_ht"])
+            disc = float(p.get("discount_pct") or 0)
+            ttc, vat = float(p["total_ttc"]), float(p["vat"])
+        except (KeyError, TypeError, ValueError):
+            return [Check("quote_complete", False, BLOCK, "QUOTE_INCOMPLETE", "devis incomplet ou non chiffré")]
+        min_m = float(self.policy.get("pricing.min_margin_pct", 25))
+        margin = (net - cost) / net * 100 if net > 0 else -100.0
+        out.append(Check("margin", margin >= min_m - 1e-9, RENEGOTIATE, "MARGIN_BELOW_MIN",
+                         f"marge nette {margin:.1f} % < {min_m:.0f} %",
+                         counter={"min_net_price": math.ceil(cost / (1 - min_m / 100) * 100) / 100}))
+        max_d = float(self.policy.get("pricing.max_discount_pct", 10))
+        if disc > max_d:
+            out.append(Check("discount", self._find_board_approval(req) is not None, RENEGOTIATE,
+                             "DISCOUNT_ABOVE_POLICY", f"remise {disc:.0f} % > {max_d:.0f} %",
+                             counter={"discount_pct": max_d}))
+        dec = int(p.get("decimals", 2))
+        tol = 1.1 / 10 ** dec
+        stamp = float(p.get("stamp_duty") or 0)
+        ok = abs(net - round(price * (1 - disc / 100), dec)) < tol and abs(ttc - (net + vat + stamp)) < tol
+        out.append(Check("quote_arithmetic", ok, BLOCK, "QUOTE_INCONSISTENT", "les montants du devis ne se recoupent pas"))
+        out.append(Check("vat_known", p.get("vat_rate_pct") is not None, VERIFY, "VAT_UNKNOWN",
+                         "taux de TVA non renseigné dans la grille"))
+        return out
 
     def _checks_acceptance(self, req: ActionRequest) -> List[Check]:
         """Un accord client n'engage l'entreprise que s'il est sans condition et cite le devis en cours."""

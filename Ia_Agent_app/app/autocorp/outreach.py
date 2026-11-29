@@ -29,6 +29,7 @@ from typing import Any, Dict, List
 
 from dotenv import load_dotenv
 
+from app.autocorp import mail_config
 from app.autocorp.agents.prospection import ProspectionAgent
 from app.autocorp.gateway import ActionGuard, ActionRequest, Policy
 from app.autocorp.ledger import Ledger
@@ -107,9 +108,10 @@ def main() -> None:
                     help="envoyer exactement les brouillons déjà relus (sans rédiger à nouveau)")
     a = ap.parse_args()
 
-    allowed = {x.strip().lower() for x in os.getenv("OUTREACH_ALLOWED_TO", "").split(",") if x.strip()}
-    sender = os.getenv("SMTP_USER", "")
-    sender_name = os.getenv("SMTP_FROM_NAME", "PRINTFLOW")
+    mc = mail_config.effective()                       # réglages de l'interface, sinon .env
+    allowed = set(mail_config.allowed_recipients())
+    sender = mc["user"]
+    sender_name = mc["from_name"]
     OUTBOX.mkdir(parents=True, exist_ok=True)
 
     state = CompanyState()
@@ -160,8 +162,8 @@ def main() -> None:
         if to_l not in allowed:
             print(f"[{to}] NON ENVOYÉ : absent de OUTREACH_ALLOWED_TO")
             continue
-        host, port = os.getenv("SMTP_HOST", "smtp.gmail.com"), int(os.getenv("SMTP_PORT", "465"))
-        pwd = os.getenv("SMTP_PASSWORD", "")
+        host, port = mc["smtp_host"], mc["smtp_port"]
+        pwd = mc["password"]
         if not sender or not pwd:
             print("SMTP_USER / SMTP_PASSWORD manquants dans .env : rien n'est envoyé.")
             return
