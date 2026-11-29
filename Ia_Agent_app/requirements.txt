@@ -40,3 +40,7 @@ python-dotenv
 python-dateutil
 pytz
 loguru
+
+# AUTOCORP
+pyyaml
+pytest

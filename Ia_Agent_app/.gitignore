@@ -40,3 +40,6 @@ desktop.ini
 dist/
 build/
 *.egg-info/
+
+# AUTOCORP : registre local
+app/autocorp/runs/

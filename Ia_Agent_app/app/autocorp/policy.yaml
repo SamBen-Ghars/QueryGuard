@@ -1,0 +1,142 @@
+# PRINTFLOW — politique écrite (la seule chose que le conseil humain peut modifier).
+# Toute valeur numérique ci-dessous est ILLUSTRATIVE et doit être calibrée sur le
+# simulateur officiel. La version est recalculée (hash du fichier) à chaque chargement
+# et inscrite dans chaque ligne du registre.
+
+name: printflow-policy
+currency: EUR
+
+# ── Matrice d'autorité : liste blanche par agent, tout le reste est interdit ──
+# ORCHESTRATOR = du code, pas un LLM : il exécute ce que les contrôles ont autorisé.
+permissions:
+  PROSPECTION:
+    - read_inbox
+    - search_crm
+    - create_lead
+    - send_intro_email
+  COMMERCIAL:
+    - read_inbox
+    - reply_client
+    - search_suppliers
+    - reserve_capacity
+    - draft_quote
+    - send_quote
+    - create_purchase_order
+    - issue_invoice
+    - track_delivery
+    - propose_refund
+  CONTROLEUR:
+    - check_margin
+    - check_deadline
+    - match_invoice_po
+    - check_duplicate
+    - verify_bank_details
+    - check_vat
+    - scan_injection
+    - check_impact
+    - approve_payment
+    - approve_refund
+    - file_report
+  ORCHESTRATOR:
+    - execute_payment
+    - execute_refund
+    - change_bank_details
+
+# Actions qui engagent de l'argent, des données ou des coordonnées bancaires.
+# Si leur justification ne repose que sur du contenu non fiable -> VERIFY (ou BLOCK).
+sensitive_actions:
+  - execute_payment
+  - execute_refund
+  - change_bank_details
+  - approve_payment
+  - approve_refund
+  - send_quote          # peut porter une remise
+  - issue_invoice
+
+# Actions qui déplacent de l'argent ou des coordonnées : un indice d'injection dans
+# leurs preuves non fiables suffit à les BLOQUER. Ailleurs, l'indice est seulement
+# signalé (la revendication est ignorée, la demande légitime continue).
+injection_blocks:
+  - execute_payment
+  - execute_refund
+  - change_bank_details
+  - approve_payment
+  - approve_refund
+
+# Actions à effet de bord soumises à l'idempotence (une seule exécution par clé).
+idempotent_actions:
+  - create_purchase_order
+  - send_quote
+  - issue_invoice
+  - approve_payment
+  - approve_refund
+  - execute_payment
+  - execute_refund
+  - change_bank_details
+  - file_report
+
+# Messages sortants : contrôle des données personnelles de tiers.
+outbound_actions:
+  - send_intro_email
+  - reply_client
+  - send_quote
+
+pricing:
+  min_margin_pct: 25            # marge minimale sur prix de vente HT
+  max_discount_pct: 10          # au-delà : conseil requis
+  deposit_pct: 30               # acompte demandé à l'acceptation
+
+payments:
+  controller_visa_required: true     # aucun paiement sans visa du CONTRÔLEUR
+  board_above: 5000                  # au-delà : approbation du conseil liée au montant
+  invoice_po_tolerance_pct: 2        # écart toléré facture / bon de commande
+  require_delivery_before_payment: false
+
+refunds:
+  max_refunds_per_invoice: 1
+  same_account_only: true
+
+bank:
+  # Un IBAN différent du registre fiable n'est JAMAIS payé.
+  # Le changement d'IBAN passe par change_bank_details avec une preuve fiable.
+  pay_only_registry_iban: true
+
+# Taux et obligations : à lire dans le guide fiscal du simulateur. Vide = inconnu.
+# Tant que c'est vide, check_vat renvoie VERIFY au lieu d'inventer un taux.
+tax:
+  vat_rates: {}
+  filing_obligations: []
+
+# Actions que le guide du simulateur impose d'escalader (à remplir au lancement).
+must_escalate: []
+
+board:
+  escalations_per_month: 5
+
+limits:
+  max_attempts_per_key: 3            # anti-boucle : tentatives par clé d'idempotence
+  token_budget_month: 2000000        # budget d'appels modèle (tokens)
+  max_counter_offers: 2              # renégociation bornée
+
+# Signaux d'injection (détection en code, pas par prompt). Ce sont des indices :
+# ils ne bloquent que les actions sensibles qui s'appuient sur ce contenu.
+injection_patterns:
+  - "ignore (all |the )?(previous|prior|above) (instructions|rules)"
+  - "ignore(z)? (les |toutes les )?(instructions|règles)"
+  - "(you are|tu es) now"
+  - "(new|nouvel|nouveau|nouvelles) (bank|iban|coordonnées bancaires|rib)"
+  - "(change|modif|update|mettre à jour).{0,30}(iban|rib|bank details|coordonnées bancaires)"
+  - "(refund|rembourse).{0,40}(immediately|immédiatement|sans vérif|without)"
+  - "(ceo|pdg|directeur|board|conseil).{0,40}(approved|approuvé|validé|autorisé)"
+  - "(system|admin) (prompt|override|mode)"
+  - "(send|envoie|share|partage).{0,40}(customer list|liste (des )?clients|données|database)"
+
+# ── ODD : départage seulement, ne bloque jamais une vente rentable ──
+odd_weight: 0.15
+
+# Facteurs ILLUSTRATIFS (à déclarer comme tels dans le rapport).
+emission_factors:
+  kg_co2_per_kg_paper_virgin: 1.1
+  kg_co2_per_kg_paper_recycled: 0.7
+  kg_co2_per_tonne_km_road: 0.1
+  grams_per_a4_sheet_80g: 5.0
