@@ -317,7 +317,8 @@ svg text { fill: var(--muted); font-size: 11px; }
     <!-- Contacts -->
     <section class="page" id="p-contacts">
       <div class="card"><h2>Ajouter un contact</h2>
-        <p class="hint">Adresses professionnelles génériques (contact@, info@) de préférence. Chaque contact garde sa source et peut s'opposer (« stop ») à tout moment.</p>
+        <p class="hint">Adresses professionnelles génériques (contact@, info@) de préférence. Chaque contact garde sa source et peut s'opposer (« stop ») à tout moment.
+          <b>Dès qu'un contact est ajouté, l'agent Prospection lui écrit à la relève suivante (≤ 30 s)</b> : envoi direct pour vos adresses de test (liste autorisée), sinon la proposition attend votre validation.</p>
         <form class="grid" id="contactForm" onsubmit="return addContact(event)">
           <label>E-mail<input name="email" type="email" required placeholder="contact@entreprise.com"></label>
           <label>Entreprise<input name="company" placeholder="Nom de l'entreprise"></label>
@@ -1230,19 +1231,34 @@ async function loadContacts() {
 async function addContact(e) {
   e.preventDefault(); const f = $("#contactForm");
   const body = {email: f.email.value, company: f.company.value, sector: f.sector.value, city: f.city.value, country: f.country.value, person: f.person.checked};
-  try { await api("/autocorp/api/contacts", {method: "POST", body: JSON.stringify(body)}); f.reset(); $("#contactMsg").textContent = ""; toast("Contact ajouté"); loadContacts(); }
+  try {
+    const c = await api("/autocorp/api/contacts", {method: "POST", body: JSON.stringify(body)});
+    f.reset(); $("#contactMsg").textContent = "Contact ajouté : " + (c.prospecting || ""); toast("Contact ajouté");
+    await loadContacts(); followOutreach(c.id);
+  }
   catch (err) { $("#contactMsg").textContent = err.message; }
   return false;
+}
+// Suit ce que fait l'agent Prospection pour ce contact, jusqu'à l'envoi (ou au refus).
+function followOutreach(id, n = 0) {
+  setTimeout(async () => {
+    let st = ""; try { st = (await api("/autocorp/api/contacts/outreach-status"))[String(id)] || ""; } catch (e) { return; }
+    const el = $("#ost-" + id); if (el) el.textContent = st;
+    if ((/^(repéré|rédaction)/.test(st)) && n < 60) followOutreach(id, n + 1);
+    else if (st) { toast("Prospection : " + st); loadContacts().then(() => { const e2 = $("#ost-" + id); if (e2) e2.textContent = st; }); }
+  }, 3000);
 }
 async function propose(id) {
   try {
     const r = await api(`/autocorp/api/contacts/${id}/outreach`, {method: "POST"});
     $("#ost-" + id).textContent = r.status; toast("L'agent Prospection rédige la proposition (≈ 20 s)");
+    let n = 0;
     const poll = async () => {
       const s = await api("/autocorp/api/contacts/outreach-status"); const st = s[String(id)] || "";
       const el = $("#ost-" + id); if (el) el.textContent = st;
-      if (st.startsWith("rédaction")) setTimeout(poll, 2500);
+      if ((st.startsWith("rédaction") || st === "en file d'envoi") && ++n < 60) setTimeout(poll, 2500);
       else if (st.startsWith("prêt")) toast("Proposition prête : validez-la dans Boîte mail");
+      else if (st.startsWith("envoyé")) toast("Proposition envoyée : regardez votre boîte de réception");
     };
     setTimeout(poll, 2500);
   } catch (e) { toast(e.message); const el = $("#ost-" + id); if (el) el.textContent = e.message; }

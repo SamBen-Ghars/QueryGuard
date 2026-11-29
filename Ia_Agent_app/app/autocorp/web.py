@@ -368,7 +368,9 @@ def _live_cycle() -> None:
         _LIVE["busy"] = True
     try:
         db.init_schema()
-        _LIVE["last"] = {"at": datetime.now().isoformat(timespec="seconds"), **LiveRunner().cycle()}
+        prospected = _auto_prospect()          # avant le cycle : ses propositions partent avec l'envoi du cycle
+        _LIVE["last"] = {"at": datetime.now().isoformat(timespec="seconds"), **LiveRunner().cycle(),
+                         **({"prospected": prospected} if prospected else {})}
     except Exception as e:  # noqa: BLE001
         _LIVE["last"] = {"at": datetime.now().isoformat(timespec="seconds"), "error": f"{type(e).__name__}: {e}"}
     finally:
@@ -519,8 +521,46 @@ async def add_contact(body: Dict[str, Any] = Body(...), user: Dict = Depends(req
                      RETURNING id""", (body["company"], body.get("city"), body.get("country"), body.get("sector")),
                   one=True)
         company_id = co["id"]
-    return db.upsert_contact(email, source="manual", company_id=company_id,
-                             kind="person" if body.get("person") else "generic", name=body.get("name"))
+    c = db.upsert_contact(email, source="manual", company_id=company_id,
+                          kind="person" if body.get("person") else "generic", name=body.get("name"))
+    # L'agent Prospection le repère à la relève suivante (≤ 30 s) et lui écrit.
+    from app.autocorp import mail_config, mail_real
+    allowed = mail_config.allowed_recipients()
+    if c["opt_out"]:
+        note = "ce contact a demandé à ne plus être contacté : aucune proposition"
+    elif db.q("SELECT 1 FROM §.orders WHERE contact_id = %s AND status NOT IN ('CLOSED','CANCELLED')",
+              (c["id"],), one=True):
+        note = "une conversation est déjà en cours avec ce contact : pas de nouvelle proposition"
+    elif allowed and email not in allowed:
+        note = "hors de la liste des destinataires autorisés (réglages de la boîte mail) : aucune proposition"
+    else:
+        db.request_prospecting(c["id"])
+        _OUTREACH[c["id"]] = "repéré : l'agent Prospection va lui écrire à la prochaine relève"
+        note = ("l'agent Prospection va lui écrire à la prochaine relève (≤ 30 s)"
+                + (", envoi direct (adresse de test)" if email in allowed else ", proposition à valider dans Boîte mail")
+                + ("" if _LIVE.get("loop") and mail_real.configured() else
+                   " — activez la réponse automatique (Boîte mail) pour que la relève tourne"))
+    return {**c, "prospecting": note}
+
+
+def _auto_prospect(limit: int = 3) -> List[Dict[str, Any]]:
+    """Relève : PROSPECTION écrit aux contacts ajoutés dans la console (même chemin que le bouton
+    « Proposer nos cartes NFC » : ActionGuard, puis envoi direct pour les seules adresses de test)."""
+    from app.autocorp import mail_config
+    done = []
+    allowed = mail_config.allowed_recipients()
+    for c in db.contacts_to_prospect(limit):
+        if allowed and c["email"] not in allowed:          # liste modifiée entre-temps
+            db.cancel_prospecting(c["id"])
+            _OUTREACH[c["id"]] = "hors liste autorisée : aucune proposition"
+            continue
+        _OUTREACH[c["id"]] = "rédaction en cours par l'agent Prospection…"
+        _draft_outreach(c["id"], "agent PROSPECTION (contact ajouté)", direct=True)
+        if not db.q("""SELECT 1 FROM §.messages WHERE contact_id = %s AND kind = 'outreach'
+                       AND created_at >= %s""", (c["id"], c["prospect_requested_at"]), one=True):
+            db.cancel_prospecting(c["id"])                   # échec de rédaction : pas de boucle infinie
+        done.append({"contact": c["email"], "status": _OUTREACH.get(c["id"])})
+    return done
 
 
 # ── grille de tarifs (mode réel) ──────────────────────────────────────────────
@@ -670,8 +710,19 @@ async def contact_outreach(cid: int, user: Dict = Depends(require_admin)):
                AND status IN ('pending_approval','queued')""", (cid,), one=True):
         raise HTTPException(status_code=409, detail="une proposition pour ce contact attend déjà validation ou envoi")
     _OUTREACH[cid] = "rédaction en cours par l'agent Prospection…"
-    threading.Thread(target=_draft_outreach, args=(cid, _who(user)), daemon=True).start()
+    threading.Thread(target=_propose_now, args=(cid, _who(user)), daemon=True).start()
     return {"status": _OUTREACH[cid]}
+
+
+def _propose_now(cid: int, by: str) -> None:
+    """Bouton « Proposer » : même règle que la prospection automatique. Adresse de test (liste
+    autorisée) : envoi direct, tout de suite ; autre adresse : la proposition attend validation."""
+    from app.autocorp import mail_real
+    _draft_outreach(cid, by, direct=True)
+    if _OUTREACH.get(cid, "").startswith("en file"):
+        r = mail_real.send_queued()
+        _OUTREACH[cid] = "envoyé ✓" if r.get("ok") and r.get("sent") else \
+            f"en file d'envoi (réseau) : {r.get('error') or 'nouvel essai à la prochaine relève'}"
 
 
 _CAMPAIGN: Dict[str, Any] = {"running": False, "items": [], "sent": 0, "error": None}

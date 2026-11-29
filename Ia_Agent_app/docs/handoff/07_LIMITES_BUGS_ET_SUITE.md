@@ -14,6 +14,8 @@
    de paiement client réel (pas de banque branchée) ; pas d'acompte (30 % dans la politique, non implémenté) ;
    commande fournisseur / livraison réelles non gérées (humain).
 7. Le client est reconnu par **adresse**, pas par fil de discussion (deux demandes = même dossier).
+7 bis. Les dates **relatives** (« après demain », « dans 2 semaines ») ne sont pas converties : seules les dates
+   écrites (28/08/2027, 15 décembre 2026) sont lues en code. Constaté en réel le 29/11.
 8. Quota anti-boucle en mémoire de la base, pas d'IMAP IDLE (relève toutes les 30 s).
 9. Prix NFC = **ordres de grandeur non vérifiés**, à remplacer par les vrais tarifs de l'atelier.
 10. Profil de l'entreprise (matricule fiscal, RC, adresse, RIB) **non rempli** → factures incomplètes légalement.

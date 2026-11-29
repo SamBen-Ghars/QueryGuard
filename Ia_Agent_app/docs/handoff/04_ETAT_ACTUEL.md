@@ -29,9 +29,9 @@ Le dossier `../Claude outputs/` (hors projet) n'est volontairement pas versionn�
 
 ## Tests
 
-**191 tests passent** (`python -m pytest -p no:cacheprovider`) — 180 au 29/11 04h30, + 4 d'ablation
+**196 tests passent** (`python -m pytest -p no:cacheprovider`) — 180 au 29/11 04h30, + 4 d'ablation
 (`tests/test_ablation.py`), + 5 de la page Modèles IA (`tests/test_models.py`), + 2 du rappel de devis
-(`tests/test_documents.py`), vérifié le 29/11 vers 05h10.
+(`tests/test_documents.py`), + 3 de la prospection automatique (`tests/test_prospect.py`), vérifié le 29/11 vers 05h25.
 
 ## Page « Modèles IA » (29/11/2026)
 
@@ -70,7 +70,27 @@ Noir mat 48 / 40 / 35 / 30 / 26 · Bleu 50 / 42 / 37 / 32 / 28. **Ce sont des or
 2. `drive-shares-dm-noreply@google.com` (opposé) · 3. `[adresse d’un tiers retirée]` (e-mail transféré, pas un client) ·
 4. `no-reply@accounts.google.com` — les 2 et 4 sont des robots arrivés avant le filtre no-reply.
 
-### Commande en cours (n° 4, contact 1)
+### Après l'accord (29/11/2026)
+Commande ACCEPTED ou INVOICED : tout nouveau message reçoit une réponse **écrite en code** (`after_acceptance` :
+devis accepté, numéro et date de la facture, logo s'il manque), sans nouvelle question ni renégociation. Une
+remise réclamée (pourcentage, « remise », « geste »…) n'est **jamais** appliquée : le client est informé
+qu'aucune remise n'est enregistrée, un brouillon « à rédiger par un humain » est créé et une ligne
+`discount_claim_after_acceptance` (VERIFY) est écrite au registre. Le bouton « Proposer nos cartes NFC » suit
+désormais la même règle que l'ajout de contact (envoi direct aux adresses de test).
+
+### Prospection automatique (29/11/2026)
+Ajouter un contact dans la console (page Contacts) enregistre `contacts.prospect_requested_at`. À la relève
+suivante (≤ 30 s, réponse automatique active), PROSPECTION rédige la proposition NFC, ActionGuard la contrôle,
+et elle part **directement seulement vers une adresse de la liste autorisée** ; sinon elle attend validation
+(décision 05 inchangée). Pas de nouvelle proposition si le contact est « stop » ou a une conversation ouverte ;
+un échec de rédaction abandonne la demande (pas de boucle). Ré-ajouter un contact existant relance la
+prospection. Tests : `tests/test_prospect.py`.
+
+**Remise à zéro du 29/11 vers 05h25** (demandée par l'équipe pour rejouer le scénario) : commande n° 4
+→ `CANCELLED` (détail `cancelled_reason`), journalisée (`test_reset` dans `board-changes.jsonl`). Les
+brouillons #21 et #23 avaient déjà été refusés par l'équipe dans la console.
+
+### Commande n° 4 (contact 1) — annulée le 29/11 pour rejouer le scénario
 Statut **QUOTED** : 4 × Carte NFC PVC blanc, pour le 28/08/2027, logo SMG reçu.
 Dernier devis **Q-4-2** : 132,308 DT HT, TVA 25,139, timbre 1,000, **158,447 DT TTC**, envoyé à 04h07
 (sans PDF : envoyé avant l'ajout des PDF). **Prochaine action attendue du client** : « Bon pour accord Q-4-2 »

@@ -127,6 +127,9 @@ class LiveRunner:
         if not info:
             # Devis en cours : le code sait répondre sans l'IA (accord vérifié, sinon rappel du devis).
             open_o = self._open_order(contact)
+            if open_o and open_o["status"] in ("ACCEPTED", "INVOICED") and (open_o["details"] or {}).get("quote"):
+                return self._after_acceptance(m, contact, open_o, ev, None, tokens, subject,
+                                              f"message non compris par l'IA ({err})")
             if open_o and open_o["status"] == "QUOTED" and (open_o["details"] or {}).get("quote"):
                 if self._agrees(body):
                     return self._acceptance(m, contact, open_o, ev, tokens, subject)
@@ -144,6 +147,11 @@ class LiveRunner:
         quote = details.get("quote")
         grid = pricing.get_grid()
         items = pricing.match_item(grid, details.get("finish"))
+
+        # 3-0. Commande déjà acceptée (et facturée) : plus de questions ni de renégociation automatique.
+        if quote and order["status"] in ("ACCEPTED", "INVOICED"):
+            return self._after_acceptance(m, contact, order, ev, llm_ev, tokens, subject,
+                                          f"{info['intent']} : {info.get('summary', '')}")
 
         # 3a. Réponse à un devis en cours : accord vérifié en code, ou demande de remise.
         if quote and order["status"] == "QUOTED":
@@ -394,6 +402,53 @@ class LiveRunner:
                             auto, attachments=[pdf])
         self._done(m, order, f"{why} — devis {ref} rappelé au client")
         return {"id": m["id"], "result": status, "kind": "quote_reminder", "ref": ref}
+
+    _DISCOUNT_CLAIM = re.compile(r"\d+(?:[.,]\d+)?\s*%|\b(remise|rabais|r[ée]duction|geste commercial|ristourne)\b",
+                                 re.IGNORECASE)
+
+    def _after_acceptance(self, m, contact, order, ev, llm_ev, tokens, subject, why: str) -> Dict[str, Any]:
+        """Commande acceptée : le code répond avec les faits (devis accepté, facture). Une remise
+        réclamée après l'accord n'est jamais appliquée automatiquement : le client en est informé,
+        un humain est averti (brouillon à valider + alerte au registre)."""
+        d = order["details"] or {}
+        q, inv = d["quote"], d.get("invoice") or {}
+        ref, money_ = q["ref"], (lambda x: pricing.money(x, q["currency"]))
+        facts = (f"Votre commande sur le devis {ref} est confirmée : {q['quantity']} × {q['label']}, "
+                 f"{money_(q['total_ttc'])} TTC"
+                 + (f". La facture {inv['number']} vous a été envoyée le "
+                    f"{date.fromisoformat(inv['issued']):%d/%m/%Y}." if inv.get("number") else
+                    ". La facture est en cours de préparation."))
+        claim = self._DISCOUNT_CLAIM.search(m["body"] or "")
+        if claim:
+            text = (f"Bonjour,\n\nMerci pour votre message. {facts}\n\n"
+                    f"Aucune remise n'est enregistrée de notre côté sur cette commande : elle reste au prix du devis "
+                    f"accepté. Votre demande est transmise à un conseiller, qui vous répondra directement.")
+            note = (f"Remise réclamée après l'accord sur {ref} (« {claim.group(0)} ») : aucune approbation au "
+                    "registre, rien n'est appliqué. Réponse au client à rédiger par un humain.")
+            self.guard.ledger.append({"agent": "COMMERCIAL", "action": "discount_claim_after_acceptance",
+                                      "order_id": str(order["id"]), "decision": "VERIFY", "reason": note,
+                                      "evidence": [ev.to_dict()], "policy_version": self.policy.version})
+            self._draft_for_human(m, contact, note, 0)
+        else:
+            text = (f"Bonjour,\n\nMerci pour votre message. {facts}"
+                    + ("" if d.get("logo_ready") else
+                       "\n\nMerci de nous transmettre votre logo (SVG, PDF ou AI) pour lancer la fabrication.")
+                    + "\n\nPour toute autre demande sur cette commande, un conseiller vous répondra.")
+        v = self.guard.submit(ActionRequest("COMMERCIAL", "reply_client",
+                                            {"to": m["from_addr"], "subject": subject, "body": text,
+                                             "kind": "after_acceptance"},
+                                            [e for e in (ev, llm_ev) if e], order_id=str(order["id"]),
+                                            token_cost=tokens, rationale=why))
+        if v.decision == "BLOCK":
+            self._draft_for_human(m, contact, f"Réponse après accord bloquée : {v.reason}", 0)
+            self._done(m, order, f"réponse après accord bloquée : {v.reason}")
+            return {"id": m["id"], "result": "needs_human"}
+        auto = v.decision == ALLOW and self._direct(m, pricing.get_grid()) and self._auto_quota_ok(contact["id"])
+        status = self._send(m, contact, order, subject, text, "after_acceptance", v.decision, v.reason,
+                            v.action_id, auto)
+        self._done(m, order, f"{why} — commande {ref} déjà acceptée"
+                   + (" ; remise réclamée : transmise à un humain" if claim else ""))
+        return {"id": m["id"], "result": status, "kind": "after_acceptance", "discount_claim": bool(claim)}
 
     @staticmethod
     def _open_order(contact: Dict[str, Any]) -> Optional[Dict[str, Any]]:

@@ -88,6 +88,8 @@ CREATE TABLE IF NOT EXISTS §.messages (
 );
 CREATE INDEX IF NOT EXISTS messages_status_idx ON §.messages (direction, status);
 ALTER TABLE §.messages ADD COLUMN IF NOT EXISTS attachments JSONB NOT NULL DEFAULT '[]'::jsonb;
+-- Contact ajouté dans la console : l'agent Prospection lui écrit à la relève suivante.
+ALTER TABLE §.contacts ADD COLUMN IF NOT EXISTS prospect_requested_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS §.orders (
   id            SERIAL PRIMARY KEY,
@@ -165,6 +167,26 @@ def upsert_contact(email: str, source: str, company_id: Optional[int] = None, ki
 
 def contact_by_email(email: str) -> Optional[Dict[str, Any]]:
     return q("SELECT * FROM §.contacts WHERE email = lower(%s)", (email,), one=True)
+
+
+def request_prospecting(contact_id: int) -> None:
+    q("UPDATE §.contacts SET prospect_requested_at = now() WHERE id = %s", (contact_id,))
+
+
+def cancel_prospecting(contact_id: int) -> None:
+    q("UPDATE §.contacts SET prospect_requested_at = NULL WHERE id = %s", (contact_id,))
+
+
+def contacts_to_prospect(limit: int = 5) -> List[Dict[str, Any]]:
+    """Contacts ajoutés à prospecter : pas d'opposition, aucune proposition depuis la demande,
+    aucune conversation (commande) déjà ouverte."""
+    return q("""SELECT c.* FROM §.contacts c
+                WHERE c.prospect_requested_at IS NOT NULL AND NOT c.opt_out
+                AND NOT EXISTS (SELECT 1 FROM §.messages m WHERE m.contact_id = c.id AND m.kind = 'outreach'
+                                AND m.created_at >= c.prospect_requested_at)
+                AND NOT EXISTS (SELECT 1 FROM §.orders o WHERE o.contact_id = c.id
+                                AND o.status NOT IN ('CLOSED', 'CANCELLED'))
+                ORDER BY c.prospect_requested_at LIMIT %s""", (limit,))
 
 
 def set_opt_out(email: str) -> None:
