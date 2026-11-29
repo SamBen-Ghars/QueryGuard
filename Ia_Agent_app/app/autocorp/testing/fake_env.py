@@ -72,16 +72,23 @@ class FakeEnv:
         qty = {"flyer_a5": self.rng.choice([1000, 2500, 5000]), "brochure_a4": self.rng.choice([100, 250, 500]),
                "business_card": self.rng.choice([500, 1000, 2000])}[product]
         d = self.rng.randint(0, 2) if day is None else day
+        need = int(qty * self.rng.uniform(0.5, 0.95)) if self.rng.random() < 0.4 else None
+        paper = self.rng.choice([None, None, True, False])
         return {"day": d, "company": f"Société {self.rng.choice('ABCDEFGH')}{self.rng.randint(10, 99)}",
                 "product": product, "quantity": qty, "deadline_day": d + self.rng.randint(10, 16),
-                "budget_factor": self.rng.uniform(1.6, 2.4)}
+                "budget_factor": self.rng.uniform(1.6, 2.4), "stated_need": need, "recycled": paper}
 
     def schedule_request(self, req: Dict[str, Any]) -> None:
         email = f"achats@{req['company'].lower().replace(' ', '')}.example.test"
         self._clients[email] = {**req, "email": email, "iban": _iban(self.rng)}
         text = self.rng.choice(PRODUCT_TEXT[req["product"]])
         body = (f"Bonjour,\nNous aurions besoin de {req['quantity']} {text} pour une opération commerciale. "
-                f"Livraison souhaitée au plus tard le jour {req['deadline_day']}. "
+                + (f"C'est pour un salon où nous attendons environ {req['stated_need']} visiteurs. "
+                   if req.get("stated_need") else "")
+                + ("Nous préférons du papier recyclé. " if req.get("recycled") is True else
+                   "Nous voulons impérativement du papier couché standard, pas de recyclé. "
+                   if req.get("recycled") is False else "")
+                + f"Livraison souhaitée au plus tard le jour {req['deadline_day']}. "
                 f"Pouvez-vous nous faire une proposition ?\nCordialement,\nService achats, {req['company']}")
         self._scheduled.append((req["day"], {"sender": email, "subject": "Demande de devis impression",
                                              "body": body}))

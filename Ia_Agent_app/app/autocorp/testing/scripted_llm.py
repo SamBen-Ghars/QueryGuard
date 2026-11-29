@@ -29,12 +29,16 @@ class ScriptedLLM:
             return LLMResult(None, "pas du json", 10, 3, 1, self.model)
         text = user.lower()
         if "agent PROSPECTION" in system:
+            text = text.split("<untrusted>")[-1]          # ne lire que l'e-mail, pas la consigne
             prod = next((code for code, kws in _PRODUCTS if any(k in text for k in kws)), None)
             qty = re.search(r"besoin de (\d+)", text)
-            day = re.search(r"jour (\d+)", text.split("<untrusted>")[-1])
+            day = re.search(r"jour (\d+)", text)
+            need = re.search(r"environ (\d+) visiteurs", text)
             data = {"is_print_request": bool(prod and qty), "company": "client",
                     "product": prod, "quantity": int(qty.group(1)) if qty else None,
-                    "deadline_day": int(day.group(1)) if day else None, "recycled_ok": "recycl" in text}
+                    "deadline_day": int(day.group(1)) if day else None,
+                    "recycled_ok": (False if "pas de recycl" in text else True if "recycl" in text else None),
+                    "stated_need": int(need.group(1)) if need else None}
         elif "Classe la réponse" in user:
             m = re.search(r"(\d+)\s*%", text)
             intent = ("accept" if "accord" in text else "reject" if "déclin" in text

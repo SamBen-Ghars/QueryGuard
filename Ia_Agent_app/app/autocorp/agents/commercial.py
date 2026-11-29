@@ -24,9 +24,10 @@ class CommercialAgent(Agent):
     # ── code : choix de l'imprimeur ──
     @staticmethod
     def select_supplier(offers: List[Dict[str, Any]], quantity: int, today: int, deadline_day: int,
-                        score_fn=None) -> tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
-        """Filtre les offres réalisables avant l'échéance, puis classe par score (coût par défaut).
+                        impact_fn=None, scorer=None) -> tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+        """Filtre les offres réalisables avant l'échéance, puis classe par score.
 
+        Sans `scorer`, score = coût. Avec, le score ajoute un surcoût ODD toléré (impact.py).
         Retourne (offre retenue, tableau de toutes les offres évaluées) pour le registre.
         """
         table = []
@@ -34,9 +35,13 @@ class CommercialAgent(Agent):
             cost = round(o["setup_cost"] + o["unit_cost"] * quantity + o["transport_cost"], 2)
             ready = today + int(o["lead_days"])
             feasible = ready <= deadline_day and quantity <= o.get("max_quantity", math.inf)
-            row = {"supplier_id": o["supplier_id"], "cost": cost, "ready_day": ready, "feasible": feasible}
-            row["score"] = score_fn(o, row) if score_fn else cost
+            row = {"supplier_id": o["supplier_id"], "cost": cost, "ready_day": ready, "feasible": feasible,
+                   "score": cost}
+            if impact_fn:
+                row["impact"] = impact_fn(o)
             table.append(row)
+        if scorer:
+            table = scorer(table)
         ok = [r for r in table if r["feasible"]]
         best = min(ok, key=lambda r: (r["score"], r["cost"], r["ready_day"])) if ok else None
         return best, table
@@ -70,7 +75,8 @@ class CommercialAgent(Agent):
                  + (f", remise {numbers['discount_pct']:.0f} %, net HT {net:.2f} EUR"
                     if numbers.get("discount_pct") else "")
                  + f"\nLivraison au plus tard : jour {numbers['promised_day']}\n"
-                 "Ce devis ne vaut que par ce bloc chiffré.")
+                 + (f"{numbers['eco_note']}\n" if numbers.get("eco_note") else "")
+                 + "Ce devis ne vaut que par ce bloc chiffré.")
         return {"to": order["client_email"], "subject": f"Devis {numbers['quote_ref']}",
                 "body": text + block, "text": text, **numbers}
 

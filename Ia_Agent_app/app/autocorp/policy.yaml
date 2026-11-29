@@ -135,8 +135,20 @@ injection_patterns:
 # ── ODD : départage seulement, ne bloque jamais une vente rentable ──
 odd_weight: 0.15
 
+# Le choix d'imprimeur peut payer au plus odd_weight x (coût le moins cher) de plus
+# pour une option plus durable. Le prix client est recalculé depuis le coût réel :
+# la marge minimale reste garantie. odd_weight = 0 -> choix au moindre coût.
+impact:
+  weights:                 # composition du score d'impact (somme = 1)
+    co2: 0.6               # ODD 13
+    non_local: 0.25        # ODD 8 (PME locale)
+    virgin_paper: 0.15     # ODD 12
+  local_max_km: 150        # au-delà, l'imprimeur n'est pas considéré comme local
+  overorder_tolerance_pct: 10   # quantité > besoin déclaré + 10 % -> option « quantité ajustée »
+
 # Facteurs ILLUSTRATIFS (à déclarer comme tels dans le rapport).
 emission_factors:
+  illustrative: true
   kg_co2_per_kg_paper_virgin: 1.1
   kg_co2_per_kg_paper_recycled: 0.7
   kg_co2_per_tonne_km_road: 0.1

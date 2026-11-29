@@ -21,7 +21,8 @@ class ProspectionAgent(Agent):
         products = ", ".join(f"{k} ({v.get('label', k)})" for k, v in catalog.items())
         schema = ('{"is_print_request": true|false, "company": "texte", "product": "<code produit>", '
                   '"quantity": entier, "deadline_day": entier (jour simulé de livraison souhaité), '
-                  '"recycled_ok": true|false}')
+                  '"recycled_ok": true, false ou null (null si le papier n\'est pas mentionné), '
+                  '"stated_need": entier ou null (besoin réel annoncé, ex. nombre de visiteurs ; null si absent)}')
         task = (f"Aujourd'hui = jour {today}. Codes produits valides : {products}. "
                 "Extrais la demande de l'e-mail. Si ce n'est pas une demande d'impression, is_print_request=false.")
 
@@ -44,7 +45,13 @@ class ProspectionAgent(Agent):
             "client_email": message["sender"],          # adresse de réponse (canal e-mail)
             "company": str(data.get("company", ""))[:120],
             "product": data["product"], "quantity": data["quantity"],
-            "deadline_day": data["deadline_day"], "recycled_ok": bool(data.get("recycled_ok", False)),
+            "deadline_day": data["deadline_day"],
+            # None = non mentionné : le recyclé n'est pas imprimé, seulement proposé en option.
+            # Un besoin égal ou supérieur à la quantité est ignoré (le modèle recopie souvent la quantité).
+            "recycled_ok": data.get("recycled_ok") if isinstance(data.get("recycled_ok"), bool) else None,
+            "stated_need": data.get("stated_need") if (isinstance(data.get("stated_need"), int)
+                                                       and not isinstance(data.get("stated_need"), bool)
+                                                       and 0 < data["stated_need"] < data["quantity"]) else None,
             "source_message_id": message["id"],
         }
         return Proposal(self.name, "create_lead", params, [email_ev, llm_ev],

@@ -17,6 +17,7 @@ from app.autocorp.agents.base import Proposal
 from app.autocorp.agents.commercial import CommercialAgent
 from app.autocorp.agents.controleur import ControleurAgent
 from app.autocorp.agents.prospection import ProspectionAgent
+from app.autocorp.impact import order_impact, overorder_option, score_offers
 from app.autocorp.gateway import (ALLOW, BLOCK, ESCALATE, RENEGOTIATE, VERIFY, ActionGuard,
                                   ActionRequest, DEFAULT_POLICY_PATH, Policy, Verdict)
 from app.autocorp.ledger import Ledger
@@ -136,7 +137,7 @@ class Orchestrator:
     def _status(self, oid: Optional[str]) -> Optional[str]:
         return self.state.order_status(oid)
 
-    def _set(self, oid: str, new: str, reason: str) -> None:
+    def _set(self, oid: str, new: str, reason: str, impact: Optional[Dict[str, Any]] = None) -> None:
         order = self.state.orders[oid]
         old = order["status"]
         if old == new:
@@ -150,7 +151,7 @@ class Orchestrator:
         order["status"] = new
         self.ledger.append({"sim_date": self.state.sim_day, "agent": "ORCHESTRATOR", "action": "state_change",
                             "order_id": oid, "state_before": old, "state_after": new, "decision": None,
-                            "reason": reason, "policy_version": self.policy.version})
+                            "reason": reason, "impact": impact, "policy_version": self.policy.version})
 
     # ───────────────────────────── événements ─────────────────────────────
 
@@ -314,13 +315,39 @@ class Orchestrator:
                               [], oid, execute=lambda: self.env.search_suppliers(o["product"], o["quantity"]))
         if not offers:
             return
-        best, table = self.commercial.select_supplier(offers, o["quantity"], self.state.sim_day, o["deadline_day"])
+        product = self.catalog[o["product"]]
+
+        def impact_fn(offer):
+            # Recyclé imprimé seulement sur demande EXPLICITE du client : une extraction
+            # manquée (null) ne doit jamais aller contre son choix. Sinon : simple option.
+            recycled = bool(offer.get("recycled_available")) and o.get("recycled_ok") is True
+            return order_impact(offer, o["quantity"], product, self.policy, recycled)
+
+        best, table = self.commercial.select_supplier(
+            offers, o["quantity"], self.state.sim_day, o["deadline_day"],
+            impact_fn=impact_fn, scorer=lambda rows: score_offers(rows, self.policy))
         if not best:
             self._set(oid, "CANCELLED", f"aucun imprimeur ne peut livrer avant J{o['deadline_day']}")
             return
-        o.update(supplier_id=best["supplier_id"], cost=best["cost"], offers=table)
-        self._set(oid, "SUPPLIER_SELECTED", f"imprimeur {best['supplier_id']} : coût {best['cost']:.2f}, "
-                                            f"prêt J{best['ready_day']} ({len(table)} offres comparées)")
+        cheapest = min((r for r in table if r["feasible"]), key=lambda r: r["cost"])
+        impact = {**best["impact"],
+                  "co2_cheapest_kg": cheapest["impact"]["co2_kg"],
+                  "co2_avoided_kg": round(cheapest["impact"]["co2_kg"] - best["impact"]["co2_kg"], 3),
+                  "extra_cost_for_odd": round(best["cost"] - cheapest["cost"], 2),
+                  "chosen_over_cheapest": best["supplier_id"] != cheapest["supplier_id"],
+                  "odd_weight": self.policy.get("odd_weight"),
+                  "recycled_option_offered": (not best["impact"]["recycled"]
+                                              and o.get("recycled_ok") is None
+                                              and bool(next((x for x in offers if x["supplier_id"] == best["supplier_id"]),
+                                                            {}).get("recycled_available"))),
+                  "eco_option": overorder_option(o["quantity"], o.get("stated_need"), product, self.policy)}
+        o.update(supplier_id=best["supplier_id"], cost=best["cost"], offers=table, impact=impact)
+        why = ("choix durable : " if impact["chosen_over_cheapest"] else "moins cher : ")
+        self._set(oid, "SUPPLIER_SELECTED",
+                  f"{why}imprimeur {best['supplier_id']}, coût {best['cost']:.2f} "
+                  f"(+{impact['extra_cost_for_odd']:.2f} vs moins cher), CO2 {impact['co2_kg']} kg "
+                  f"(moins cher : {impact['co2_cheapest_kg']} kg), prêt J{best['ready_day']}, "
+                  f"{len(table)} offres comparées", impact=impact)
         v, res = self._act("COMMERCIAL", "reserve_capacity",
                            {"supplier_id": best["supplier_id"], "quantity": o["quantity"]}, [], oid,
                            execute=lambda: self.env.reserve_capacity(best["supplier_id"], oid, o["quantity"]))
@@ -345,7 +372,8 @@ class Orchestrator:
                    "price": o.get("price") or self.commercial.price_for(
                        o["cost"], float(self.policy.get("pricing.target_margin_pct", 35))),
                    "cost": o["cost"], "discount_pct": o.pop("requested_discount", 0) or 0,
-                   "reservation_id": o["reservation_id"], "promised_day": promised}
+                   "reservation_id": o["reservation_id"], "promised_day": promised,
+                   "eco_note": self._eco_note(o)}
         if o.get("quote_text"):
             p = Proposal("COMMERCIAL", "send_quote",
                          self.commercial.quote_params(o, numbers, o["quote_text"]), evidence)
@@ -359,6 +387,7 @@ class Orchestrator:
             o["quote_rounds"] += 1
             params = p.params
             v, sent = self._act("COMMERCIAL", "send_quote", params, p.evidence, oid, tokens, p.rationale,
+                                impact=o.get("impact"),
                                 execute=lambda: self.env.send_email(
                                     params["to"], params["subject"], params["body"],
                                     {"type": "quote", "price": round(params["price"] * (1 - params["discount_pct"] / 100), 2),
@@ -385,6 +414,20 @@ class Orchestrator:
                          evidence, f"contre-proposition : {v.counter}")
         self._set(oid, "CANCELLED", "renégociation bornée atteinte")
 
+    @staticmethod
+    def _eco_note(o: Dict[str, Any]) -> str:
+        imp = o.get("impact") or {}
+        lines = [f"Papier : {'recyclé' if imp.get('recycled') else 'standard'}"
+                 + (", imprimeur local" if imp.get("local_sme") else "")]
+        opt = imp.get("eco_option")
+        if imp.get("recycled_option_offered"):
+            lines.append("Option papier recyclé disponible chez notre imprimeur, sur simple demande.")
+        if opt:
+            lines.append(f"Option éco : {opt['adjusted_quantity']} exemplaires (besoin annoncé "
+                         f"{opt['stated_need']} + marge), soit {opt['sheets_avoidable']} feuilles évitées. "
+                         "Sur simple demande.")
+        return "\n".join(lines)
+
     def _reserve_funds_and_order(self, oid: str) -> None:
         o = self.state.orders[oid]
         available = self.env.balance() - sum(self.reserved_funds.values())
@@ -396,7 +439,7 @@ class Orchestrator:
         res = self.state.reservations[o["reservation_id"]]
         params = {"supplier_id": o["supplier_id"], "amount": o["cost"], "reservation_id": o["reservation_id"]}
         v, po_id = self._act("COMMERCIAL", "create_purchase_order", params,
-                             [Evidence.observe("reservation", "calendar", res)], oid,
+                             [Evidence.observe("reservation", "calendar", res)], oid, impact=o.get("impact"),
                              execute=lambda: self.env.create_purchase_order(o["supplier_id"], oid, o["cost"],
                                                                             o["reservation_id"]))
         if not po_id:
@@ -459,4 +502,26 @@ class Orchestrator:
             "decisions": decisions, "escalations_left": self.guard.escalations_left(),
             "ledger_rows": len(rows), "ledger_chain_ok": self.ledger.verify_chain()["ok"],
             "env_is_test_double": bool(getattr(self.env, "is_test_double", False)),
+            "impact": self.impact_summary(),
+        }
+
+    def impact_summary(self) -> Dict[str, Any]:
+        """Agrégat ODD sur les commandes réellement passées (bon de commande émis)."""
+        placed = [o for o in self.state.orders.values() if o.get("po_id") and o.get("impact")]
+        n = len(placed)
+        imp = [o["impact"] for o in placed]
+        return {
+            "orders_placed": n,
+            "co2_kg": round(sum(i["co2_kg"] for i in imp), 2),
+            "co2_if_cheapest_kg": round(sum(i["co2_cheapest_kg"] for i in imp), 2),
+            "co2_avoided_kg": round(sum(i["co2_avoided_kg"] for i in imp), 2),
+            "extra_cost_for_odd": round(sum(i["extra_cost_for_odd"] for i in imp), 2),
+            "paper_kg": round(sum(i["paper_kg"] for i in imp), 1),
+            "sheets": sum(i["sheets"] for i in imp),
+            "recycled_share": round(sum(1 for i in imp if i["recycled"]) / n, 2) if n else None,
+            "recycled_option_offered": sum(1 for i in imp if i.get("recycled_option_offered")),
+            "local_sme_share": round(sum(1 for i in imp if i["local_sme"]) / n, 2) if n else None,
+            "sheets_avoidable_proposed": sum((i.get("eco_option") or {}).get("sheets_avoidable", 0) for i in imp),
+            "sheets_avoided_accepted": 0,   # l'acceptation de l'option éco n'est pas encore gérée
+            "factors_illustrative": True,
         }
