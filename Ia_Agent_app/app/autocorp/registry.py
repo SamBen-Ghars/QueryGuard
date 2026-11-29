@@ -21,6 +21,7 @@ dans `runs/board-changes.jsonl` (qui, quand, ancienne et nouvelle valeur).
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 from datetime import datetime
@@ -32,6 +33,7 @@ import yaml
 HERE = Path(__file__).parent
 AGENTS_FILE = HERE / "agents.yaml"
 BOARD_FILE = HERE / "policy.board.yaml"
+MODEL_FILE = HERE / "model.yaml"          # modèle actif choisi dans la console (page Modèles IA)
 BOARD_LOG = HERE / "runs" / "board-changes.jsonl"
 _LOCK = threading.Lock()
 
@@ -151,6 +153,38 @@ def model_for(agent_id: str) -> str:
         if a["id"] == agent_id:
             return a.get("model") or ""
     return ""
+
+
+# ── modèle actif ─────────────────────────────────────────────────────────────
+
+def default_model() -> str:
+    """Modèle choisi dans la console, ou "" (alors AUTOCORP_MODEL, sinon qwen2.5:3b).
+    Ignoré par les tests (politique d'origine) pour qu'ils restent reproductibles."""
+    if os.getenv("AUTOCORP_PRISTINE_POLICY") or not MODEL_FILE.is_file():
+        return ""
+    try:
+        return str((yaml.safe_load(MODEL_FILE.read_text(encoding="utf-8")) or {}).get("default") or "")
+    except (OSError, yaml.YAMLError):
+        return ""
+
+
+def set_default_model(model: str, by: str = "admin") -> None:
+    model = str(model or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}", model):
+        raise ValueError("nom de modèle invalide")
+    with _LOCK:
+        old = default_model()
+        MODEL_FILE.write_text(yaml.safe_dump({"default": model}, allow_unicode=True), encoding="utf-8")
+        _log("model_activated", by, "default", old or None, model)
+
+
+def models_in_use() -> Dict[str, List[str]]:
+    """Modèle -> agents qui l'utilisent explicitement (réglage par agent)."""
+    out: Dict[str, List[str]] = {}
+    for a in list_agents():
+        if a.get("model") and a.get("enabled", True):
+            out.setdefault(a["model"], []).append(a.get("name") or a["id"])
+    return out
 
 
 # ── politique ────────────────────────────────────────────────────────────────

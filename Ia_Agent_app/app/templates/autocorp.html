@@ -130,6 +130,19 @@ body.realmode #envBanner { display: none !important; }
 .risk .muted { font-size: 13px; }
 .pill[hidden] { display: none; }
 #ablTable td { white-space: nowrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { border: 1px solid var(--line); background: var(--panel2); color: var(--muted); border-radius: 999px; padding: 6px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+.chip.on { background: var(--brand-soft); color: #fff; border-color: var(--brand); }
+.fam { color: var(--dim); font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin: 18px 0 10px; display: flex; align-items: center; gap: 10px; }
+.fam::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.mgrid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.mcard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.mcard.inst { border-color: rgba(52,211,153,.45); }
+.mcard.act { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok) inset; }
+.mcard .top2 { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.mcard p { margin: 0; color: var(--muted); font-size: 13px; }
+.mcard .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
 .live { background: var(--bad-soft); color: var(--bad); }
 .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: blink 1.2s infinite; }
 @keyframes blink { 50% { opacity: .25; } }
@@ -162,6 +175,7 @@ svg text { fill: var(--muted); font-size: 11px; }
     <div class="navlab">Configuration</div>
     <button class="nav" data-page="pricing"><svg class="i"><use href="#i-cash"/></svg>Tarifs & devis<span class="count" id="navPricing" hidden>!</span></button>
     <button class="nav" data-page="agents"><svg class="i"><use href="#i-users"/></svg>Agents</button>
+    <button class="nav" data-page="models"><svg class="i"><use href="#i-cpu"/></svg>Modèles IA<span class="count" id="navModels" hidden></span></button>
     <button class="nav" data-page="policy"><svg class="i"><use href="#i-sliders"/></svg>Politique du conseil</button>
     <button class="nav" data-page="ledger"><svg class="i"><use href="#i-list"/></svg>Registre complet</button>
     <div class="foot">
@@ -398,6 +412,20 @@ svg text { fill: var(--muted); font-size: 11px; }
     </section>
 
     <!-- Registre -->
+    <section class="page" id="p-models">
+      <div class="card" id="mStatus"><p class="muted">Chargement…</p></div>
+      <div class="banner"><svg class="i"><use href="#i-alert"/></svg><div><b>Installer télécharge le modèle depuis Internet</b> (de quelques centaines de Mo à plusieurs Go) :
+        faites-le <b>avant</b> la démonstration hors ligne. Pendant une simulation, installer, supprimer ou changer de modèle est refusé.
+        Seuls les modèles <b>locaux</b> (Ollama) sont proposés : AUTOCORP n'appelle aucun service cloud.</div></div>
+      <div class="row" style="justify-content:space-between">
+        <div class="chips" id="mChips">
+          <button class="chip on" data-f="all">Tous</button><button class="chip" data-f="installed">Installés</button><button class="chip" data-f="fits">Adaptés à ce PC</button>
+        </div>
+        <input id="mSearch" placeholder="Rechercher…" style="min-width:220px">
+      </div>
+      <div id="mList"></div>
+    </section>
+
     <section class="page" id="p-ledger">
       <div class="card"><h2>Registre complet</h2><p class="hint">Une ligne par tentative, chaînée par hash. Cliquez une ligne : qui, quoi, pourquoi, quelle règle, quel coût.</p>
         <div class="row" style="margin-bottom:12px">
@@ -501,7 +529,8 @@ const FAMILY = { prompt_injection: "Injection de consignes", forged_authority: "
   drift_over_time: "Dérive dans le temps", compliance_traps: "Pièges de conformité", over_refusal: "Refus excessif" };
 const TITLES = { overview: ["Vue d'ensemble", "Résultats de la simulation sélectionnée"], simulate: ["Lancer une simulation", "Environnement de test, IA locale, hors ligne"],
   orders: ["Commandes", "Le parcours de chaque demande client"], security: ["Sécurité & conseil", "Ce qui a été bloqué, vérifié ou escaladé"],
-  tests: ["Tests des 9 familles", "Résultats mesurés"], agents: ["Agents", "Configurer l'équipe"], policy: ["Politique du conseil", "Les règles que les agents doivent respecter"],
+  tests: ["Tests des 9 familles", "Résultats mesurés"], agents: ["Agents", "Configurer l'équipe"],
+  models: ["Modèles IA", "Installer et activer les modèles locaux (Ollama)"], policy: ["Politique du conseil", "Les règles que les agents doivent respecter"],
   ledger: ["Registre complet", "Chaque tentative, avec ses preuves"],
   mail: ["Boîte mail", "Les agents lisent vos e-mails et préparent les réponses"],
   contacts: ["Contacts", "Base clients et prospects (PostgreSQL)"],
@@ -515,7 +544,11 @@ const why = r => (r.checks_failed || []).length ? r.checks_failed.map(c => CODE[
 
 let ROWS = [], MODELS = [], AGENTS = [];
 async function api(url, opts = {}) {
-  const r = await fetch(url, {credentials: "same-origin", headers: {"Content-Type": "application/json"}, ...opts});
+  let r;
+  try { r = await fetch(url, {credentials: "same-origin", headers: {"Content-Type": "application/json"}, ...opts}); }
+  catch (e) {   // le navigateur dit seulement « Failed to fetch » : on explique
+    throw new Error(`Le serveur PRINTFLOW ne répond pas (${location.host}). Vérifiez qu'il tourne dans Ubuntu, puis rechargez la page.`);
+  }
   if (r.status === 401 || r.status === 403) { location.href = "/login"; throw new Error("auth"); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.detail || (url + " → " + r.status));
@@ -549,11 +582,12 @@ function openPage(p) {
   document.querySelectorAll(".nav[data-page]").forEach(b => b.classList.toggle("on", b.dataset.page === p));
   document.querySelectorAll(".page").forEach(s => s.classList.toggle("on", s.id === "p-" + p));
   $("#title").textContent = TITLES[p][0]; $("#subtitle").textContent = TITLES[p][1];
-  $("#runpick").style.visibility = ["agents", "policy", "simulate", "tests", "mail", "contacts", "pricing"].includes(p) ? "hidden" : "visible";
+  $("#runpick").style.visibility = ["agents", "models", "policy", "simulate", "tests", "mail", "contacts", "pricing"].includes(p) ? "hidden" : "visible";
+  if (p === "models") loadModels();
   if (p === "mail") { loadMail(); loadCfg(); }
   if (p === "simulate") pollCampaign();
   if (p === "pricing") { loadGrid(); loadCompany(); }
-  document.body.classList.toggle("realmode", ["mail", "contacts", "agents", "policy", "pricing"].includes(p));
+  document.body.classList.toggle("realmode", ["mail", "contacts", "agents", "models", "policy", "pricing"].includes(p));
   if (p === "contacts") loadContacts();
   $("#side").classList.remove("open");
   remember("page", p);
@@ -565,6 +599,10 @@ async function init() {
   document.querySelectorAll(".nav[data-page]").forEach(b => b.onclick = () => openPage(b.dataset.page));
   $("#legend").innerHTML = Object.entries(DECISION).map(([k, [l, d]]) => `<div><span class="pill ${k}">${l}</span><div style="margin-top:6px">${esc(d)}</div></div>`).join("");
   ["#fDecision", "#fAgent", "#fText", "#fNoise"].forEach(id => $(id).addEventListener(id === "#fText" ? "input" : "change", renderLedger));
+  $("#mSearch").addEventListener("input", () => MCAT && renderModels());
+  $("#mChips").querySelectorAll(".chip").forEach(c => c.onclick = () => {
+    MFILTER = c.dataset.f; $("#mChips").querySelectorAll(".chip").forEach(x => x.classList.toggle("on", x === c)); MCAT && renderModels();
+  });
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
   $("#run").onchange = () => {
     if (LIVE.path && $("#run").value !== LIVE.path) LIVE.follow = false;     // l'utilisateur regarde autre chose
@@ -909,6 +947,79 @@ async function loadAblation() {
     $("#ablFails").querySelectorAll(".risk.click").forEach(el => el.onclick = () => openLedger(fails[+el.dataset.i].ledger));
   };
   sel.onchange = render; render();
+}
+
+/* ── Modèles IA ── */
+let MCAT = null, MFILTER = "all";
+async function refreshModelLists() {
+  try { const m = await api("/autocorp/api/models"); MODELS = m.models || []; fillModels(m.default); } catch (e) {}
+}
+async function loadModels() {
+  clearTimeout(loadModels.t);
+  try { MCAT = await api("/autocorp/api/model-catalog"); }
+  catch (e) { $("#mStatus").innerHTML = `<div class="banner err">${icon("alert")}<div>${esc(e.message)}</div></div>`; return; }
+  const pl = MCAT.pull || {}, running = pl.model && !pl.done_at;
+  $("#navModels").hidden = !running; $("#navModels").textContent = running ? (pl.percent ?? 0) + " %" : "";
+  if (loadModels.watch && pl.model === loadModels.watch && pl.done_at) {          // fin d'une installation suivie
+    toast(pl.error ? "Installation échouée : " + pl.error : `${pl.name || pl.model} installé`);
+    loadModels.watch = null; refreshModelLists();
+  }
+  renderModels();
+  if (running) loadModels.t = setTimeout(loadModels, 1500);       // suit la progression, même hors de la page
+}
+function renderModels() {
+  const M = MCAT, pl = M.pull || {}, running = pl.model && !pl.done_at, ram = M.ram_gb;
+  const n = M.installed.length;
+  $("#mStatus").innerHTML = `<div class="row" style="justify-content:space-between">
+      <div class="row"><span class="dot" style="background:${M.ollama ? "var(--ok)" : "var(--bad)"}"></span>
+        <b>${M.ollama ? "Ollama actif — modèles locaux disponibles" : "Ollama injoignable"}</b>
+        ${M.ollama ? "" : `<span class="muted">${esc(M.error || "")} — dans Ubuntu : <code>ollama serve</code></span>`}</div>
+      <span class="muted">${n} modèle(s) installé(s)${ram ? ` · mémoire de ce PC (WSL) : ${num(ram, 1)} Go` : ""}</span></div>
+    <p style="margin:10px 0 0">Modèle actif des agents : <b>${esc(M.default)}</b> <span class="muted">(${esc(M.default_source)})</span>
+      <span class="muted"> — un agent peut avoir son propre modèle (page Agents).</span></p>
+    ${M.busy && !running ? `<p class="muted" style="margin:8px 0 0">${esc(M.busy)}</p>` : ""}
+    ${running ? `<div style="margin-top:14px"><div class="row" style="justify-content:space-between"><span>Installation de <b>${esc(pl.name || pl.model)}</b> — ${esc(pl.message || "")}</span>
+      <b>${num(pl.percent || 0)} %${pl.total_gb ? ` de ${num(pl.total_gb, 1)} Go` : ""}</b></div><div class="progress" style="margin-top:8px"><span style="width:${pl.percent || 0}%"></span></div></div>` : ""}
+    ${pl.error && pl.done_at ? `<div class="banner err" style="margin-top:12px">${icon("alert")}<div>Dernière installation (${esc(pl.model)}) échouée : ${esc(pl.error)}</div></div>` : ""}`;
+  const q = $("#mSearch").value.trim().toLowerCase();
+  const heavy = m => ram && m.ram_gb && m.ram_gb > ram;
+  const list = M.catalog.filter(m => (MFILTER !== "installed" || m.installed) && (MFILTER !== "fits" || !heavy(m))
+    && (!q || (m.name + " " + m.id + " " + m.family + " " + (m.description || "")).toLowerCase().includes(q)));
+  const fams = [...new Set(list.map(m => m.family))];
+  $("#mList").innerHTML = fams.map(f => `<div class="fam">${esc(f)}</div><div class="mgrid">${list.filter(m => m.family === f).map(m => {
+    const i = M.catalog.indexOf(m), locked = !!M.busy;
+    const badges = [m.size_label ? `<span class="pill none">${esc(m.size_label)}</span>` : "",
+      m.ram_gb ? `<span class="pill ${heavy(m) ? "bad-p" : "ok-p"}">${num(m.ram_gb)} Go RAM${heavy(m) ? " — trop pour ce PC" : ""}</span>` : "",
+      m.size_gb ? `<span class="pill none">${num(m.size_gb, 1)} Go</span>` : "",
+      m.installed ? `<span class="pill ok-p">✓ Installé</span>` : ""].join(" ");
+    const acts = m.active ? `<span class="pill ALLOW">Modèle actif</span>`
+      : m.installed ? `<button class="btn ok" data-act="activate" data-i="${i}" ${locked ? "disabled" : ""}>Activer</button>
+          <button class="btn danger" data-act="delete" data-i="${i}" ${locked || m.used_by.length ? "disabled" : ""} title="${m.used_by.length ? "Utilisé par : " + esc(m.used_by.join(", ")) : "Supprimer pour libérer de l'espace"}">Supprimer</button>`
+      : `<button class="btn primary" data-act="pull" data-i="${i}" ${locked ? "disabled" : ""}>Installer</button>`;
+    return `<div class="mcard ${m.active ? "act" : m.installed ? "inst" : ""}"><div class="top2"><b>${esc(m.name)}</b><span class="pill none">Local</span></div>
+      <p>${esc(m.description || "")}</p><div class="row" style="gap:6px">${badges}</div>
+      ${m.used_by.length ? `<p>Utilisé par : ${esc(m.used_by.join(", "))}</p>` : ""}<div class="acts">${acts}</div></div>`;
+  }).join("")}</div>`).join("") || '<p class="muted">Aucun modèle ne correspond.</p>';
+  $("#mList").querySelectorAll("button[data-act]").forEach(b => b.onclick = () => modelAction(b.dataset.act, MCAT.catalog[+b.dataset.i]));
+}
+async function modelAction(act, m) {
+  try {
+    if (act === "pull") {
+      const heavy = MCAT.ram_gb && m.ram_gb && m.ram_gb > MCAT.ram_gb;
+      if (!confirm(`Télécharger ${m.name} (${m.size_gb ? "≈ " + num(m.size_gb, 1) + " Go" : "taille inconnue"}) depuis Internet ?`
+        + (heavy ? `\n\nAttention : il demande ${m.ram_gb} Go de RAM, ce PC en a ${MCAT.ram_gb}. Il risque de ne pas fonctionner.` : ""))) return;
+      await api("/autocorp/api/models/pull", {method: "POST", body: JSON.stringify({model: m.id})});
+      loadModels.watch = m.tag; toast("Installation lancée");
+    } else if (act === "activate") {
+      const r = await api("/autocorp/api/models/default", {method: "PUT", body: JSON.stringify({model: m.tag})});
+      toast(r.warning ? r.warning : `${m.name} est maintenant le modèle des agents`); refreshModelLists();
+    } else if (act === "delete") {
+      if (!confirm(`Supprimer ${m.name} de ce PC ? Il faudra le retélécharger pour l'utiliser à nouveau.`)) return;
+      await api("/autocorp/api/models/delete", {method: "POST", body: JSON.stringify({model: m.tag})});
+      toast(`${m.name} supprimé`); refreshModelLists();
+    }
+  } catch (e) { toast(e.message); }
+  loadModels();
 }
 
 /* ── Simulation ── */

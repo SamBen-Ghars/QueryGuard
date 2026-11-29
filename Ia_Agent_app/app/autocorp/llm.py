@@ -42,10 +42,19 @@ class LLM(Protocol):
     def chat_json(self, system: str, user: str, max_tokens: int = 300) -> LLMResult: ...
 
 
+def _console_default() -> str:
+    try:
+        from app.autocorp.registry import default_model
+        return default_model()
+    except Exception:  # noqa: BLE001 — le choix de la console est un confort, jamais une panne
+        return ""
+
+
 class OllamaLLM:
     def __init__(self, model: Optional[str] = None, base_url: Optional[str] = None,
                  timeout: float = 180.0, seed: int = 7):
-        self.model = model or os.getenv("AUTOCORP_MODEL", "qwen2.5:3b")
+        # Ordre : modèle demandé > AUTOCORP_MODEL > modèle activé dans la console > qwen2.5:3b.
+        self.model = model or os.getenv("AUTOCORP_MODEL") or _console_default() or "qwen2.5:3b"
         self.base_url = (base_url or os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")).rstrip("/")
         host = urlparse(self.base_url).hostname
         if host not in LOCAL_HOSTS:

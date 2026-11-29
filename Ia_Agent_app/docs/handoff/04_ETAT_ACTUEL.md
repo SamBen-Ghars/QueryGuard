@@ -29,8 +29,20 @@ Le dossier `../Claude outputs/` (hors projet) n'est volontairement pas versionn�
 
 ## Tests
 
-**184 tests passent** (`python -m pytest -p no:cacheprovider`) — 180 au 29/11 04h30, + 4 tests d'ablation
-(`tests/test_ablation.py`) le 29/11 matin, vérifié.
+**191 tests passent** (`python -m pytest -p no:cacheprovider`) — 180 au 29/11 04h30, + 4 d'ablation
+(`tests/test_ablation.py`), + 5 de la page Modèles IA (`tests/test_models.py`), + 2 du rappel de devis
+(`tests/test_documents.py`), vérifié le 29/11 vers 05h10.
+
+## Page « Modèles IA » (29/11/2026)
+
+Reprise de la page « IA & Modèles » de QueryGuard **sans modifier QueryGuard** : même catalogue
+(`app/services/ai_provider_service.py`), filtré sur Ollama (aucun modèle cloud). Installer (téléchargement en
+tâche de fond, progression), Activer (modèle par défaut des agents, fichier `app/autocorp/model.yaml`, hors git,
+journalisé dans `board-changes.jsonl`), Supprimer. Garde-fous **côté serveur** : installation, suppression et
+activation refusées pendant une simulation ; modèle actif et modèles utilisés par un agent non supprimables ;
+seuls les modèles du catalogue local peuvent être installés. Priorité du modèle : demandé > `AUTOCORP_MODEL`
+(.env) > choix de la console > `qwen2.5:3b`. Les tests ignorent le choix de la console.
+Ce PC (WSL) : 10,1 Go de RAM → 10 modèles du catalogue marqués « trop pour ce PC ».
 
 ## Serveur
 
@@ -44,9 +56,9 @@ Compte admin de la console : `[compte admin de la console]` (mot de passe connu 
 |---|---|
 | `mail_config` | boîte **`[boîte Gmail de l’entreprise]`**, SMTP smtp.gmail.com:465, IMAP imap.gmail.com:993, expéditeur « PRINTFLOW », **mot de passe chiffré présent**, destinataires autorisés (tests) : `[adresse de test de l’équipe]` |
 | `live_worker` | `{"on": true, "interval": 30}` |
-| `imap_last_uid` | 472 |
+| `imap_last_uid` | 474 (29/11, 05h) |
 | `price_grid` | **TND**, TVA **19 %**, timbre **1 DT**, personnalisation **30 DT**, livraison **8 DT**, validité **15 j**, `auto_send_quotes = false`, `is_example = false` (prix d'exemple **conservés comme vrais tarifs** à la demande de l'équipe) |
-| `company_profile` | **non renseigné** (factures affichent « Matricule fiscal : à compléter ») |
+| `company_profile` | **FICTIF** depuis le 29/11 (choix de l'équipe, pour simuler) : « PRINTFLOW (fictif) », SARL, MF `1234567A/A/M/000`, RC `B00000002026`, « 1 rue Fictive, 1000 Tunis », +216 00 000 000, `contact@printflow.example`, « Banque fictive (simulation) », RIB à zéros. **À remplacer par les vraies données avant tout vrai client.** |
 | `invoice_seq` | absent → la première facture réelle sera **F-2026-0001** |
 
 Grille de prix d'achat (DT/carte HT, paliers 1 / 50 / 100 / 250 / 500) :
@@ -66,8 +78,19 @@ Dernier devis **Q-4-2** : 132,308 DT HT, TVA 25,139, timbre 1,000, **158,447 DT 
 Commandes 1-3 : dossiers vides créés pour des robots (sans effet).
 
 ### Messages
-Entrants traités : 8. Sortants : prospection 1, questions 4, accusé 1, devis 2 (envoyés) ; 3 refusés
+Entrants traités : 10. Sortants : prospection 1, questions 4, accusé 1, devis 2 (envoyés) ; 3 refusés
 (réponse à une alerte Google, réponse #13 redemandant la date, réponse #18 qui inventait une finition métal).
+
+Deux défauts constatés le 29/11 vers 04h45, **corrigés dans `live.py` le même jour** (les messages ont été
+traités avec l'ancien code, leurs brouillons sont restés en « À valider ») :
+- #20 « merci de me fournir la facture » : l'IA a renvoyé l'intention inexistante `request` → brouillon vide
+  pour un humain (#21). Aucune facture sans accord : correct, mais aucune réponse utile.
+- #22 « A combien ça vous coûte ce produit ? » : l'IA a rédigé une réponse **fausse** (#23 : « dès que nous
+  aurons votre logo et le nombre de cartes ») alors que le devis Q-4-2 était déjà parti. Retenue par la
+  validation humaine. **#21 et #23 sont à refuser dans la console** (Boîte mail → À valider).
+- Correctif : devis en cours + message qui n'est ni accord, ni refus, ni remise, ni modification → le **code**
+  répond avec le devis (montants, validité, PDF, « Bon pour accord … »), kind `quote_reminder`, même règle
+  d'envoi qu'un devis. Si l'IA ne comprend pas le message : accord détecté en code, sinon même rappel.
 
 ## Registres et évaluations (`app/autocorp/runs/`)
 

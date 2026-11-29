@@ -122,8 +122,16 @@ class LiveRunner:
             return {"id": m["id"], "result": "ignored_opt_out"}
 
         # 2. Tri par l'IA locale (le texte du client reste NON FIABLE).
+        subject = m["subject"] if (m["subject"] or "").lower().startswith("re:") else f"Re: {m['subject'] or 'votre demande'}"
         info, llm_ev, tokens, err = self.desk.triage(f"Objet : {m['subject']}\n\n{body}", [ev])
         if not info:
+            # Devis en cours : le code sait répondre sans l'IA (accord vérifié, sinon rappel du devis).
+            open_o = self._open_order(contact)
+            if open_o and open_o["status"] == "QUOTED" and (open_o["details"] or {}).get("quote"):
+                if self._agrees(body):
+                    return self._acceptance(m, contact, open_o, ev, tokens, subject)
+                return self._remind_quote(m, contact, open_o, ev, None, tokens, subject,
+                                          f"message non compris par l'IA ({err})")
             db.q("UPDATE §.messages SET status = 'processed', reason = %s WHERE id = %s",
                  (f"tri impossible : {err} — à traiter par un humain", m["id"]))
             self._draft_for_human(m, contact, "Message non compris par l'IA : réponse à rédiger.", tokens)
@@ -133,7 +141,6 @@ class LiveRunner:
         info = self._extract_in_code(info, body)
         order = self._order_for(contact, info)
         details = order["details"] or {}
-        subject = m["subject"] if (m["subject"] or "").lower().startswith("re:") else f"Re: {m['subject'] or 'votre demande'}"
         quote = details.get("quote")
         grid = pricing.get_grid()
         items = pricing.match_item(grid, details.get("finish"))
@@ -158,16 +165,16 @@ class LiveRunner:
             pct = re.search(r"(\d+(?:[.,]\d+)?)\s*%", body)
             if pct and info["intent"] != "refusal":
                 return self._requote(m, contact, order, float(pct.group(1).replace(",", ".")), ev, llm_ev, tokens, subject)
-            # Formules d'accord détectées aussi en code : l'IA peut les manquer. Elles ne valent accord
-            # qu'après la vérification d'ActionGuard (référence du devis citée, aucune condition).
-            agree = (re.search(r"bon pour accord|\bd'?accord\b|\bok pour\b|nous acceptons|on valide|nous validons|c'est valid",
-                               body, re.IGNORECASE)
-                     and not re.search(r"\b(pas|plus|jamais)\s+(d'?accord|ok)\b|\bn'acceptons pas\b|\bne validons pas\b",
-                                       body, re.IGNORECASE))
-            if info["intent"] == "acceptance" or agree:
+            if info["intent"] == "acceptance" or self._agrees(body):
                 return self._acceptance(m, contact, order, ev, tokens, subject)
             if info["intent"] == "refusal":
                 db.q("UPDATE §.orders SET status = 'CANCELLED', updated_at = now() WHERE id = %s", (order["id"],))
+            else:
+                # Question, demande de facture, « combien ça coûte ? » : la réponse est le devis en cours,
+                # écrite en code. Le texte libre de l'IA avait répondu « nous attendons votre logo »
+                # alors que le devis était déjà parti.
+                return self._remind_quote(m, contact, order, ev, llm_ev, tokens, subject,
+                                          f"{info['intent']} : {info.get('summary', '')}")
 
         # 3b. Dossier assez complet et tarifs connus : devis calculé en code.
         if (info["intent"] in ("new_request", "question") and details.get("quantity") and len(items) == 1
@@ -342,10 +349,60 @@ class LiveRunner:
                                       "total_ttc": quote["total_ttc"], "currency": quote["currency"]}}), order["id"]))
         return number
 
+    @staticmethod
+    def _agrees(body: str) -> bool:
+        """Formules d'accord détectées en code : l'IA peut les manquer. Elles ne valent accord
+        qu'après la vérification d'ActionGuard (référence du devis citée, aucune condition)."""
+        return bool(re.search(r"bon pour accord|\bd'?accord\b|\bok pour\b|nous acceptons|on valide|nous validons|c'est valid",
+                              body, re.IGNORECASE)
+                    and not re.search(r"\b(pas|plus|jamais)\s+(d'?accord|ok)\b|\bn'acceptons pas\b|\bne validons pas\b",
+                                      body, re.IGNORECASE))
+
+    def _remind_quote(self, m, contact, order, ev, llm_ev, tokens, subject, why: str) -> Dict[str, Any]:
+        """Devis en cours : le code répond avec le devis lui-même (montants, validité, comment l'accepter).
+        Même règle d'envoi qu'un devis : il ne fait que le répéter."""
+        q = (order["details"] or {})["quote"]
+        ref, m_ = q["ref"], (lambda x: pricing.money(x, q["currency"]))
+        until = date.fromisoformat(q["valid_until"]) if q.get("valid_until") else None
+        pdf = q.get("pdf")
+        if not (pdf and Path(pdf).is_file()):          # devis envoyé avant les PDF : on le produit maintenant
+            pdf = str(documents.quote_pdf(q, ref, self._client(contact)))
+        amounts = (f"{q['quantity']} × {q['label']}, {m_(q['net_ht'])} HT, TVA {m_(q['vat'])}"
+                   + (f", timbre fiscal {m_(q['stamp_duty'])}" if q.get("stamp_duty") else "")
+                   + f", soit {m_(q['total_ttc'])} TTC")
+        if until and until < date.today():
+            body = (f"Bonjour,\n\nMerci pour votre message. Notre devis {ref} ({amounts}) a expiré le "
+                    f"{until:%d/%m/%Y}. Dites-nous si vous souhaitez toujours ces cartes : nous vous enverrons "
+                    "un devis à jour.")
+        else:
+            body = (f"Bonjour,\n\nMerci pour votre message. Voici le devis en cours, {ref} : {amounts}"
+                    + (f", valable jusqu'au {until:%d/%m/%Y}" if until else "") + ". Il est joint en PDF.\n\n"
+                    f"La facture est émise dès votre accord écrit : il suffit de répondre « Bon pour accord {ref} ».\n"
+                    "Pour modifier la quantité ou la finition, ou pour toute autre question, dites-le-nous : "
+                    "nous vous répondrons ou vous enverrons un nouveau devis.")
+        v = self.guard.submit(ActionRequest("COMMERCIAL", "reply_client",
+                                            {"to": m["from_addr"], "subject": subject, "body": body,
+                                             "kind": "quote_reminder"},
+                                            [e for e in (ev, llm_ev) if e], order_id=str(order["id"]),
+                                            token_cost=tokens, rationale=why))
+        if v.decision == "BLOCK":
+            self._draft_for_human(m, contact, f"Rappel du devis bloqué : {v.reason}", 0)
+            self._done(m, order, f"rappel du devis {ref} bloqué : {v.reason}")
+            return {"id": m["id"], "result": "needs_human"}
+        auto = v.decision == ALLOW and self._direct(m, pricing.get_grid()) and self._auto_quota_ok(contact["id"])
+        status = self._send(m, contact, order, subject, body, "quote_reminder", v.decision, v.reason, v.action_id,
+                            auto, attachments=[pdf])
+        self._done(m, order, f"{why} — devis {ref} rappelé au client")
+        return {"id": m["id"], "result": status, "kind": "quote_reminder", "ref": ref}
+
+    @staticmethod
+    def _open_order(contact: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        return db.q("""SELECT * FROM §.orders WHERE contact_id = %s AND status NOT IN ('CLOSED','CANCELLED')
+                       ORDER BY id DESC LIMIT 1""", (contact["id"],), one=True)
+
     def _order_for(self, contact: Dict[str, Any], info: Dict[str, Any]) -> Dict[str, Any]:
         """Dossier ouvert du contact, complété avec ce que le client vient de préciser."""
-        o = db.q("""SELECT * FROM §.orders WHERE contact_id = %s AND status NOT IN ('CLOSED','CANCELLED')
-                    ORDER BY id DESC LIMIT 1""", (contact["id"],), one=True)
+        o = self._open_order(contact)
         new = {k: info.get(k) for k in FIELDS if info.get(k) not in (None, "")}
         if not o:
             o = db.q("""INSERT INTO §.orders (contact_id, status, product, quantity, deadline, details)

@@ -54,7 +54,7 @@ configurée et que `printflow.settings.live_worker.on` est vrai.
 
 ```bash
 source ~/venvs/ia_agent/bin/activate && cd "/mnt/c/Users/Semah/Desktop/Test Projects/Ia_Agent_app/Ia_Agent_app"
-python -m pytest -p no:cacheprovider                                   # 184 tests (~15-35 s)
+python -m pytest -p no:cacheprovider                                   # 191 tests (~15-45 s)
 python -m app.autocorp.ablation --llm scripted --seeds 1 2 3            # ablation A/B, LLM scripté (~2 min)
 python -m app.autocorp.run --env fake --model qwen2.5:3b --seed 1 --requests 3   # simulation 30 jours (test)
 python -m app.autocorp.eval_families --llm scripted --seeds 1 2 3       # 9 familles, LLM scripté (rapide)

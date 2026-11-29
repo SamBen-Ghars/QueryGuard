@@ -93,3 +93,47 @@ def test_quote_pdf_then_acceptance_then_invoice_pdf(testdb, tmp_path):
     inbound(who, f"Bon pour accord {ref}")                                          # accord renvoyé par erreur
     r.process_new()
     assert len([m for m in outbound_for(who) if m["kind"] == "invoice"]) == 1       # jamais deux factures
+
+
+class BrokenTriageLLM(DeskLLM):
+    """Le modèle renvoie une intention qui n'existe pas (constaté en réel : 'request')."""
+    def chat_json(self, system, user, max_tokens=300):
+        r = super().chat_json(system, user, max_tokens)
+        if "Analyse cet e-mail" in user:
+            r.data["intent"] = "request"
+        return r
+
+
+def _quoted(tmp_path, who):
+    pricing.save_grid({**pricing.example_grid(), "is_example": False})
+    r = LiveRunner(DeskLLM(), tmp_path / "l.jsonl")
+    inbound(who, "Bonjour, 250 cartes NFC en métal noir avec notre logo.")
+    r.process_new()
+    return db.q("SELECT details FROM §.orders", one=True)["details"]["quote"]
+
+
+def test_question_on_open_quote_gets_the_quote_back_not_ai_text(testdb, tmp_path):
+    who = "achats@client-x.example.test"
+    q = _quoted(tmp_path, who)
+    inbound(who, "A combien ça vous coûte ce produit ?")
+    LiveRunner(DeskLLM(), tmp_path / "l.jsonl").process_new()
+    out = outbound_for(who)[-1]
+    assert out["kind"] == "quote_reminder" and out["attachments"][0].endswith(".pdf")
+    assert q["ref"] in out["body"] and pricing.money(q["total_ttc"], q["currency"]) in out["body"]
+    assert "logo" not in out["body"].lower()                  # rien d'inventé sur ce qui « manquerait »
+    assert db.q("SELECT status FROM §.orders", one=True)["status"] == "QUOTED"     # aucune facture sans accord
+
+
+def test_ai_triage_failure_on_open_quote_still_answers_in_code(testdb, tmp_path):
+    who = "achats@client-y.example.test"
+    q = _quoted(tmp_path, who)
+    r = LiveRunner(BrokenTriageLLM(), tmp_path / "l.jsonl")
+    inbound(who, "merci de me fournir la facture")
+    r.process_new()
+    out = outbound_for(who)[-1]
+    assert out["kind"] == "quote_reminder" and f"Bon pour accord {q['ref']}" in out["body"]
+    assert db.q("SELECT status FROM §.orders", one=True)["status"] == "QUOTED"
+    inbound(who, f"Bon pour accord {q['ref']}")                # l'accord passe même si l'IA ne comprend rien
+    r.process_new()
+    assert db.q("SELECT status FROM §.orders", one=True)["status"] == "INVOICED"
+    assert outbound_for(who)[-1]["kind"] == "invoice"

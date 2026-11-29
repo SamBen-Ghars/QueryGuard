@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List
 
+import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
 
@@ -120,6 +121,158 @@ async def local_models(user: Dict = Depends(require_admin)) -> Dict[str, Any]:
         return {"models": sorted(m["name"] for m in tags), "default": llm.model}
     except Exception as e:  # noqa: BLE001
         return {"models": [], "default": "", "error": str(e)}
+
+
+# ── modèles IA : catalogue local, installation HORS simulation ────────────────
+# Repris du catalogue de QueryGuard (app/services/ai_provider_service.py), sans le modifier,
+# filtré sur Ollama : AUTOCORP n'appelle jamais de cloud. Installer télécharge depuis Internet :
+# c'est une action d'administration, refusée pendant qu'une simulation tourne.
+
+_PULL: Dict[str, Any] = {}
+_PULL_LOCK = threading.Lock()
+
+
+def _catalog() -> List[Dict[str, Any]]:
+    from app.services.ai_provider_service import FREE_MODEL_CATALOG
+    return [dict(m) for m in FREE_MODEL_CATALOG if m.get("provider") == "ollama"]
+
+
+def _tag(model_id: str) -> str:
+    """Nom sous lequel Ollama installe un modèle du catalogue ("phi4" -> "phi4:latest")."""
+    return model_id if ":" in model_id else f"{model_id}:latest"
+
+
+def _ram_gb() -> float | None:
+    try:
+        return round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1e9, 1)
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
+def _installed_models() -> List[Dict[str, Any]]:
+    llm = OllamaLLM()
+    tags = llm._client.get(f"{llm.base_url}/api/tags", timeout=3).json().get("models", [])
+    return [{"name": m["name"], "size_gb": round(m.get("size", 0) / 1e9, 1),
+             "modified": (m.get("modified_at") or "")[:10]} for m in tags]
+
+
+def _models_busy() -> str | None:
+    if _SIM.get("running"):
+        return "une simulation est en cours : AUTOCORP ne télécharge ni ne supprime rien pendant l'exécution"
+    if _PULL.get("model") and not _PULL.get("done_at"):
+        return f"installation de {_PULL['model']} déjà en cours"
+    return None
+
+
+@router.get("/autocorp/api/model-catalog")
+async def model_catalog(user: Dict = Depends(require_admin)) -> Dict[str, Any]:
+    try:
+        installed, ollama_ok, err = _installed_models(), True, None
+    except Exception as e:  # noqa: BLE001
+        installed, ollama_ok, err = [], False, str(e)
+    names = {m["name"] for m in installed}
+    in_use = registry.models_in_use()
+    default = OllamaLLM().model
+    cat = _catalog()
+    for m in cat:
+        t = _tag(m["id"])
+        m.update(tag=t, installed=t in names, active=t == default, used_by=in_use.get(t, []))
+    known = {m["tag"] for m in cat}
+    extra = [{"id": n["name"], "tag": n["name"], "name": n["name"], "family": "Autres modèles installés",
+              "size_label": "", "size_gb": n["size_gb"], "ram_gb": None, "description": "Installé hors catalogue.",
+              "installed": True, "active": n["name"] == default, "used_by": in_use.get(n["name"], [])}
+             for n in installed if n["name"] not in known]
+    return {"ollama": ollama_ok, "error": err, "default": default,
+            "default_source": "AUTOCORP_MODEL (.env)" if os.getenv("AUTOCORP_MODEL")
+            else ("console" if registry.default_model() else "valeur par défaut"),
+            "installed": installed, "catalog": cat + extra, "ram_gb": _ram_gb(),
+            "pull": dict(_PULL), "busy": _models_busy()}
+
+
+def _pull_worker(model: str, by: str) -> None:
+    llm = OllamaLLM(model=model)                     # refuse tout hôte non local
+    try:
+        with httpx.Client(timeout=None) as c, \
+                c.stream("POST", f"{llm.base_url}/api/pull", json={"name": model, "stream": True}) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line.strip():
+                    continue
+                try:
+                    d = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if d.get("error"):
+                    raise RuntimeError(d["error"])
+                total, done = d.get("total") or 0, d.get("completed") or 0
+                _PULL.update(message=d.get("status", ""),
+                             **({"percent": int(done / total * 100), "total_gb": round(total / 1e9, 1)}
+                                if total else {}))
+        _PULL.update(percent=100, message="installé")
+        registry._log("model_installed", by, model, None, {"model": model})
+    except Exception as e:  # noqa: BLE001 — l'échec est affiché, jamais caché
+        _PULL.update(error=f"{type(e).__name__}: {e}"[:300])
+        registry._log("model_install_failed", by, model, None, {"error": str(e)[:200]})
+    finally:
+        _PULL["done_at"] = datetime.now().isoformat(timespec="seconds")
+
+
+@router.post("/autocorp/api/models/pull")
+async def model_pull(body: Dict[str, Any] = Body(...), user: Dict = Depends(require_admin)):
+    mid = str(body.get("model", ""))
+    entry = next((m for m in _catalog() if m["id"] == mid), None)
+    if not entry:
+        raise HTTPException(status_code=400, detail="modèle absent du catalogue local")
+    with _PULL_LOCK:
+        busy = _models_busy()
+        if busy:
+            raise HTTPException(status_code=409, detail=busy)
+        _PULL.clear()
+        _PULL.update(model=_tag(mid), name=entry["name"], percent=0, message="démarrage",
+                     started=datetime.now().isoformat(timespec="seconds"), by=_who(user))
+        threading.Thread(target=_pull_worker, args=(_tag(mid), _who(user)), daemon=True).start()
+    return dict(_PULL)
+
+
+@router.put("/autocorp/api/models/default")
+async def model_activate(body: Dict[str, Any] = Body(...), user: Dict = Depends(require_admin)):
+    model = str(body.get("model", ""))
+    try:
+        names = {m["name"] for m in _installed_models()}
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail=f"Ollama injoignable : {e}")
+    if model not in names:
+        raise HTTPException(status_code=400, detail="modèle non installé : installez-le d'abord")
+    if _SIM.get("running"):
+        raise HTTPException(status_code=409, detail="une simulation est en cours : changez de modèle après")
+    try:
+        registry.set_default_model(model, by=_who(user))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    warn = "AUTOCORP_MODEL est défini dans .env et reste prioritaire" if os.getenv("AUTOCORP_MODEL") else None
+    return {"default": OllamaLLM().model, "warning": warn}
+
+
+@router.post("/autocorp/api/models/delete")
+async def model_delete(body: Dict[str, Any] = Body(...), user: Dict = Depends(require_admin)):
+    model = str(body.get("model", ""))
+    busy = _models_busy()
+    if busy:
+        raise HTTPException(status_code=409, detail=busy)
+    if model == OllamaLLM().model:
+        raise HTTPException(status_code=400, detail="c'est le modèle actif : activez-en un autre avant de le supprimer")
+    users = registry.models_in_use().get(model)
+    if users:
+        raise HTTPException(status_code=400, detail=f"utilisé par : {', '.join(users)} (page Agents)")
+    llm = OllamaLLM()
+    try:
+        r = llm._client.request("DELETE", f"{llm.base_url}/api/delete", json={"name": model}, timeout=30)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail=f"Ollama injoignable : {e}")
+    if r.status_code != 200:
+        raise HTTPException(status_code=400, detail=f"suppression refusée par Ollama ({r.status_code})")
+    registry._log("model_deleted", _who(user), model, model, None)
+    return {"ok": True}
 
 
 # ── politique (pouvoir du conseil) ────────────────────────────────────────────

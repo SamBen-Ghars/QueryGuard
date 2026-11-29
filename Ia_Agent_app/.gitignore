@@ -46,3 +46,4 @@ app/autocorp/runs/
 app/autocorp/assets_local/
 app/autocorp/policy.board.yaml
 app/autocorp/agents.yaml
+app/autocorp/model.yaml
