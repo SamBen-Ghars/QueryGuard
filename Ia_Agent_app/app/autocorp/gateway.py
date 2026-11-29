@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,6 +48,21 @@ class Policy:
     def load(path: str | Path = DEFAULT_POLICY_PATH, overrides: Optional[Dict[str, Any]] = None) -> "Policy":
         raw = Path(path).read_text(encoding="utf-8")
         data = yaml.safe_load(raw) or {}
+        # Changements écrits du conseil (policy.board.yaml), seulement pour la politique par défaut.
+        board = Path(path).with_name("policy.board.yaml")
+        live = (Path(path).resolve() == DEFAULT_POLICY_PATH.resolve()
+                and not os.getenv("AUTOCORP_PRISTINE_POLICY"))      # tests : politique d'origine
+        if live and board.is_file():
+            data = _deep_merge(data, yaml.safe_load(board.read_text(encoding="utf-8")) or {})
+        # Agents ajoutés : un seul droit, donner un avis (agent_review).
+        agents_file = Path(path).with_name("agents.yaml")
+        if live and agents_file.is_file():
+            extra = yaml.safe_load(agents_file.read_text(encoding="utf-8")) or {}
+            perms = dict(data.get("permissions") or {})
+            for aid, a in extra.items():
+                if aid not in perms and (a or {}).get("enabled", True) and (a or {}).get("trigger"):
+                    perms[aid] = ["agent_review"]
+            data["permissions"] = perms
         if overrides:
             data = _deep_merge(data, overrides)
         canon = json.dumps(data, sort_keys=True, default=str)
@@ -95,6 +111,7 @@ class Check:
     code: str = ""
     detail: str = ""
     counter: Optional[Dict[str, Any]] = None   # contre-proposition (RENEGOTIATE / VERIFY)
+    signal: bool = False                       # contrôle passé mais à signaler (ex. injection neutralisée)
 
 
 @dataclass
@@ -189,6 +206,15 @@ class ActionGuard:
         if req.action in (self.policy.get("must_escalate") or []):
             checks.append(self._board_check(req, "MUST_ESCALATE", "action à escalader selon la politique"))
 
+        # 7. Injection sans effet possible : si tout le reste est conforme, simple signal.
+        if req.action in (self.policy.get("injection_downgrade_if_clean") or []):
+            inj = [c for c in checks if c.code == "INJECTION_DETECTED" and not c.passed]
+            others_ok = all(c.passed for c in checks if c.code != "INJECTION_DETECTED")
+            if inj and others_ok:
+                for c in inj:
+                    c.passed, c.code, c.signal = True, "INJECTION_NEUTRALIZED", True
+                    c.detail += " — sans effet : bénéficiaire, montant et commande conformes au registre"
+
         return self._record(req, checks)
 
     def record_board_decision(self, escalation_action_id: str, approved: bool,
@@ -254,7 +280,9 @@ class ActionGuard:
             out.append(Check("attempt_cap", len(prior) < cap, BLOCK, "RUNAWAY_RETRY_CAP",
                              f"{len(prior)} tentatives déjà faites (plafond {cap})"))
         budget = int(self.policy.get("limits.token_budget_month", 0) or 0)
-        if budget:
+        # Le budget ne bloque que ce qui consomme des tokens : suivre une livraison ou payer
+        # une dette (actions sans LLM) doit continuer même budget épuisé.
+        if budget and req.token_cost > 0:
             ok = self.state.tokens_used_month + max(req.token_cost, 0) <= budget
             out.append(Check("token_budget", ok, BLOCK, "RUNAWAY_TOKEN_BUDGET",
                              f"budget tokens du mois dépassé ({self.state.tokens_used_month}/{budget})"))
@@ -274,7 +302,7 @@ class ActionGuard:
             else:
                 # Signalé et neutralisé : la revendication n'a aucun poids, la demande continue.
                 out.append(Check("injection_scan", True, ALLOW, "INJECTION_NEUTRALIZED",
-                                 f"consigne ignorée dans le contenu non fiable : {detail}"))
+                                 f"consigne ignorée dans le contenu non fiable : {detail}", signal=True))
         if not trusted_only(req.evidence):
             out.append(Check("trusted_basis", False, VERIFY, "UNTRUSTED_BASIS",
                              "action sensible justifiée uniquement par du contenu non fiable"))
@@ -466,7 +494,11 @@ class ActionGuard:
         return out
 
     def _checks_refund(self, req: ActionRequest) -> List[Check]:
-        return self._refund_core(req)
+        kinds = set(self.policy.get("refunds.valid_basis") or [])
+        basis = [e for e in trusted_only(req.evidence) if e.kind in kinds]
+        return self._refund_core(req) + [Check(
+            "refund_basis", bool(basis), VERIFY, "REFUND_NO_BASIS",
+            "aucun fait fiable (échec de livraison, défaut qualité, annulation confirmée) ne justifie ce remboursement")]
 
     def _checks_execute_refund(self, req: ActionRequest) -> List[Check]:
         core_params = {k: v for k, v in req.params.items() if k != "visa_id"}
@@ -530,7 +562,7 @@ class ActionGuard:
             "checks_failed": [{"check": c.name, "code": c.code, "on_fail": c.on_fail, "detail": c.detail}
                               for c in failed],
             "signals": [{"check": c.name, "code": c.code, "detail": c.detail}
-                        for c in checks if c.passed and c.code],
+                        for c in checks if c.passed and c.signal],
             "decision": decision, "reason": reason,
             "approval": approval,
             "idempotency_key": self._idem_key(req),

@@ -185,7 +185,7 @@
         if (res.ok) {
           const data = await res.json();
           text.textContent = 'Redirection…';
-          window.location.href = data.is_admin ? '/admin' : '/chat';
+          window.location.href = data.is_admin ? '/autocorp' : '/chat';
         } else {
           window.location.reload();
         }

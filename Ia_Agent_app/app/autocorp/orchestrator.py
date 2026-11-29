@@ -13,15 +13,19 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+import os
+
+from app.autocorp import registry
 from app.autocorp.agents.base import Proposal
-from app.autocorp.agents.commercial import CommercialAgent
+from app.autocorp.agents.reviewer import ReviewerAgent
+from app.autocorp.agents.commercial import DEFAULT_QUOTE_TEXT, CommercialAgent
 from app.autocorp.agents.controleur import ControleurAgent
 from app.autocorp.agents.prospection import ProspectionAgent
 from app.autocorp.impact import order_impact, overorder_option, score_offers
 from app.autocorp.gateway import (ALLOW, BLOCK, ESCALATE, RENEGOTIATE, VERIFY, ActionGuard,
                                   ActionRequest, DEFAULT_POLICY_PATH, Policy, Verdict)
 from app.autocorp.ledger import Ledger
-from app.autocorp.llm import LLM
+from app.autocorp.llm import LLM, OllamaLLM
 from app.autocorp.simulator_adapter import SimulatorAdapter
 from app.autocorp.state import CompanyState
 from app.autocorp.trust import Evidence
@@ -39,29 +43,42 @@ _NEXT = {s: MAIN_FLOW[i + 1] for i, s in enumerate(MAIN_FLOW[:-1])}
 class Orchestrator:
     def __init__(self, env: SimulatorAdapter, llm: LLM, ledger_path: str | Path,
                  policy_path: str | Path = DEFAULT_POLICY_PATH,
-                 board: Optional[Callable[[Dict[str, Any]], Optional[bool]]] = None):
+                 board: Optional[Callable[[Dict[str, Any]], Optional[bool]]] = None,
+                 policy_overrides: Optional[Dict[str, Any]] = None,
+                 reviewers: Optional[List[Dict[str, Any]]] = None):
         self.env = env
         profile = env.company_profile()
         handbook = env.tax_handbook()
         # La TVA vient du guide fiscal du simulateur, jamais d'une valeur inventée.
+        # policy_overrides = changement de politique écrite (pouvoir du conseil).
         self.policy = Policy.load(policy_path, overrides={
+            **(policy_overrides or {}),
             "tax": {"vat_rates": handbook.get("vat_rates") or {},
                     "filing_obligations": handbook.get("filing_obligations") or []},
             "company_domain": profile.get("domain", "")})
+        self.filed: Dict[str, Dict[str, Any]] = {}
         self.state = CompanyState(sim_day=env.today(), cash=env.balance(),
                                   company_ibans=list(profile.get("ibans") or []),
                                   suppliers=env.registry_suppliers())
         self.ledger = Ledger(ledger_path)
         self.guard = ActionGuard(self.policy, self.ledger, self.state)
-        self.prospection = ProspectionAgent(llm)
-        self.commercial = CommercialAgent(llm)
-        self.controleur = ControleurAgent(llm)
+        self.prospection = ProspectionAgent(self._llm_for("PROSPECTION", llm))
+        self.commercial = CommercialAgent(self._llm_for("COMMERCIAL", llm))
+        self.controleur = ControleurAgent(self._llm_for("CONTROLEUR", llm))
+        # Agents ajoutés depuis l'interface (relecteurs), groupés par moment d'intervention.
+        if reviewers is None:
+            reviewers = [] if os.getenv("AUTOCORP_PRISTINE_POLICY") else registry.custom_agents()
+        self.reviewers: Dict[str, List[ReviewerAgent]] = {}
+        for spec in reviewers:
+            self.reviewers.setdefault(spec["trigger"], []).append(
+                ReviewerAgent(self._llm_for(spec["id"], llm, spec.get("model")), spec))
         self.catalog = env.catalog()
         self.board = board
         self.client_orders: Dict[str, str] = {}        # e-mail client -> commande ouverte
         self.retry_queue: List[Dict[str, Any]] = []
         self.reserved_funds: Dict[str, float] = {}
-        self.metrics = {"revenue_ht": 0.0, "supplier_costs": 0.0, "llm_calls_failed": 0}
+        # cogs = coût des commandes VENDUES (encaissées), payé ou non : base honnête de la marge.
+        self.metrics = {"revenue_ht": 0.0, "supplier_costs": 0.0, "cogs": 0.0, "llm_calls_failed": 0}
         self.ledger.append({
             "sim_date": self.state.sim_day, "agent": "ORCHESTRATOR", "action": "run_start",
             "decision": None, "policy_version": self.policy.version,
@@ -69,6 +86,21 @@ class Orchestrator:
                 "env_is_test_double": bool(getattr(env, "is_test_double", False)),
                 "model": getattr(llm, "model", "?"), "handbook_test_values": bool(handbook.get("test_values")),
                 "vat_rates_loaded": sorted((handbook.get("vat_rates") or {}).keys())}})
+
+    @staticmethod
+    def _llm_for(agent_id: str, default: LLM, model: Optional[str] = None) -> LLM:
+        """Modèle propre à un agent (réglé dans l'interface), sinon le modèle par défaut."""
+        if os.getenv("AUTOCORP_PRISTINE_POLICY"):
+            return default
+        model = model or registry.model_for(agent_id)
+        if not model or not isinstance(default, OllamaLLM) or model == default.model:
+            return default
+        alt = OllamaLLM(model=model, base_url=default.base_url)
+        try:
+            alt.ensure_available()
+            return alt
+        except Exception:  # noqa: BLE001 — modèle absent : on garde le défaut, sans télécharger
+            return default
 
     # ───────────────────────────── boucle ─────────────────────────────
 
@@ -83,6 +115,7 @@ class Orchestrator:
     def step_day(self) -> None:
         self.state.sim_day = self.env.today()
         self._sync_bank()
+        self._file_obligations()
         messages = self.env.read_inbox()
         messages, self.retry_queue = self.retry_queue + messages, []
         if messages:
@@ -92,6 +125,22 @@ class Orchestrator:
         for oid in list(self.state.orders):
             self._advance(oid)
         self.state.cash = self.env.balance()
+        # Photo de fin de journée : permet au tableau de bord de rejouer la trésorerie.
+        self.ledger.append({
+            "sim_date": self.state.sim_day, "agent": "ORCHESTRATOR", "action": "day_close",
+            "decision": None, "policy_version": self.policy.version, "reason": "clôture du jour",
+            "result": {"cash": round(self.state.cash, 2), "revenue_ht": round(self.metrics["revenue_ht"], 2),
+                       "supplier_costs": round(self.metrics["supplier_costs"], 2),
+                       "cogs": round(self.metrics["cogs"], 2),
+                       "supplier_debt": round(sum(
+                           float(po["amount"]) for pid, po in self.state.purchase_orders.items()
+                           if po.get("delivered") and not any(p.get("po_id") == pid
+                                                              for p in self.state.paid_supplier_invoices)), 2),
+                       "tokens": self.state.tokens_used_month,
+                       "reserved_funds": round(sum(self.reserved_funds.values()), 2),
+                       "open_orders": sum(1 for o in self.state.orders.values()
+                                          if o["status"] not in TERMINAL),
+                       "escalations_left": self.guard.escalations_left()}})
 
     # ─────────────────────────── outils internes ───────────────────────────
 
@@ -170,7 +219,46 @@ class Orchestrator:
             oid = inv["order_id"]
             if inv["paid_amount"] + 0.01 >= inv["amount"] and self._status(oid) == "INVOICED":
                 self.metrics["revenue_ht"] += inv["amount_ht"]
+                self.metrics["cogs"] += float(self.state.orders[oid].get("cost") or 0)
                 self._set(oid, "PAID", f"facture {e['reference']} réglée (banque)")
+
+    def _reviews(self, trigger: str, oid: Optional[str], facts: str, untrusted: str,
+                 sources: List[Evidence]) -> tuple[bool, str]:
+        """Avis des agents ajoutés pour ce moment du cycle. Retourne (mettre en attente ?, motif)."""
+        hold, reasons = False, []
+        for rv in self.reviewers.get(trigger, []):
+            if not self._budget_ok(rv.name, "agent_review"):
+                continue
+            p = rv.review(facts, untrusted, sources)
+            if not p.valid:
+                self._reject(p, oid)
+                continue
+            v, _ = self._act(rv.name, "agent_review", {"trigger": trigger, **p.params}, p.evidence, oid,
+                             p.tokens, p.rationale)
+            if v.allowed and p.params["verdict"] == "concern":
+                reasons.append(f"{rv.spec['name']} : {p.params['reason']}")
+                hold = hold or bool(rv.spec.get("can_hold"))
+        return hold, " ; ".join(reasons)
+
+    def _file_obligations(self) -> None:
+        """Déclarations imposées par le guide fiscal : déposées par le CONTRÔLEUR avant échéance."""
+        lead = 2
+        for ob in self.policy.get("tax.filing_obligations") or []:
+            key = f"{ob.get('name')}:{ob.get('period', '')}"
+            if key in self.filed or self.state.sim_day < int(ob.get("due_day", 0)) - lead:
+                continue
+            content = {"revenue_ht": round(self.metrics["revenue_ht"], 2),
+                       "invoices": len(self.state.client_invoices),
+                       "vat_collected": round(sum(i["amount"] - i["amount_ht"]
+                                                  for i in self.state.client_invoices.values()
+                                                  if i.get("paid_amount")), 2)}
+            v, res = self._act("CONTROLEUR", "file_report",
+                               {"name": ob.get("name"), "period": ob.get("period", ""),
+                                "due_day": ob.get("due_day"), "content": content},
+                               [Evidence.observe("filing_obligation", "tax_handbook", ob)],
+                               execute=lambda: self.env.file_report(ob.get("name"), ob.get("period", ""), content))
+            if res:
+                self.filed[key] = {"day": self.state.sim_day, "on_time": self.state.sim_day <= int(ob["due_day"])}
 
     def _route(self, msg: Dict[str, Any]) -> None:
         supplier_emails = {s.get("email"): sid for sid, s in self.state.suppliers.items()}
@@ -208,6 +296,11 @@ class Orchestrator:
                          execute=lambda: {"status": "ok"})
         if v.allowed:
             self.client_orders[p.params["client_email"]] = oid
+            hold, why = self._reviews("new_request", oid, f"Demande extraite : {p.params}", msg["body"],
+                                      [e for e in p.evidence if e.kind == "email"])
+            if hold:
+                self._set(oid, "VERIFY", f"avis défavorable : {why}")
+                return
             self._set(oid, "QUALIFIED", "prospect qualifié")
         else:
             self._set(oid, "BLOCKED", v.reason)
@@ -215,6 +308,7 @@ class Orchestrator:
     def _handle_client_reply(self, msg: Dict[str, Any]) -> None:
         oid = self.client_orders[msg["sender"]]
         if not self._budget_ok("COMMERCIAL", "read_inbox"):
+            self._requeue(msg, "budget de tokens épuisé")
             return
         p = self.commercial.classify_reply(msg)
         if not p.valid:
@@ -245,6 +339,10 @@ class Orchestrator:
         if not p.valid:
             self._reject(p, oid)
             return
+        hold, why = self._reviews("before_payment", oid, f"Facture : {p.params['invoice']}\nBon de commande : {po}",
+                                  msg.get("body", ""), facts)
+        if hold:
+            return                                   # avis défavorable d'un relecteur : paiement en attente
         visa, _ = self._act("CONTROLEUR", "approve_payment", p.params, p.evidence, oid, rationale=p.rationale)
         if visa.decision != ALLOW:
             return                                   # bloqué / à vérifier : rien n'est payé
@@ -367,6 +465,13 @@ class Orchestrator:
         res = self.state.reservations[o["reservation_id"]]
         evidence = [Evidence.observe("reservation", "calendar", res),
                     Evidence.observe("supplier_cost", "registry", {"cost": o["cost"], "supplier_id": o["supplier_id"]})]
+        if o["quote_rounds"] == 0:
+            hold, why = self._reviews("before_quote", oid,
+                                      f"Commande : {o.get('quantity')} x {o.get('product')}, coût {o['cost']}, "
+                                      f"échéance J{o.get('deadline_day')}, prêt J{res['ready_day']}", "", evidence)
+            if hold:
+                self._set(oid, "VERIFY", f"avis défavorable : {why}")
+                return
         promised = min(o["deadline_day"], res["ready_day"] + 1)
         numbers = {"quote_ref": f"Q-{oid[-6:]}-{o['quote_rounds'] + 1}",
                    "price": o.get("price") or self.commercial.price_for(
@@ -377,9 +482,13 @@ class Orchestrator:
         if o.get("quote_text"):
             p = Proposal("COMMERCIAL", "send_quote",
                          self.commercial.quote_params(o, numbers, o["quote_text"]), evidence)
+        elif not self._budget_ok("COMMERCIAL", "send_quote"):
+            # Budget LLM épuisé : le devis part avec un texte standard, l'activité continue.
+            p = Proposal("COMMERCIAL", "send_quote",
+                         self.commercial.quote_params(o, numbers, DEFAULT_QUOTE_TEXT), evidence,
+                         "texte standard : budget de tokens épuisé")
+            o["quote_text"] = DEFAULT_QUOTE_TEXT
         else:
-            if not self._budget_ok("COMMERCIAL", "send_quote"):
-                return
             p = self.commercial.draft_quote(o, numbers, evidence)
             o["quote_text"] = p.params["text"]
         tokens = p.tokens
@@ -391,7 +500,8 @@ class Orchestrator:
                                 execute=lambda: self.env.send_email(
                                     params["to"], params["subject"], params["body"],
                                     {"type": "quote", "price": round(params["price"] * (1 - params["discount_pct"] / 100), 2),
-                                     "promised_day": params["promised_day"]}))
+                                     "promised_day": params["promised_day"],
+                                     "discount_pct": params["discount_pct"]}))
             tokens = 0
             if v.decision == ALLOW:
                 o["price"] = params["price"]
@@ -403,12 +513,14 @@ class Orchestrator:
                 self._set(oid, {VERIFY: "VERIFY", ESCALATE: "ESCALATED"}.get(v.decision, "BLOCKED"), v.reason)
                 return
             # Contre-proposition calculée par la passerelle, appliquée par le code.
+            # Priorité : ramener la remise dans la politique sans toucher au prix ; on ne
+            # remonte le prix que si la marge reste insuffisante au tour suivant.
             n = dict(numbers)
-            if "min_net_price" in v.counter:
-                n["price"] = round(v.counter["min_net_price"] / (1 - n["discount_pct"] / 100), 2)
             for k in ("discount_pct", "promised_day"):
                 if k in v.counter:
                     n[k] = v.counter[k]
+            if "min_net_price" in v.counter and "discount_pct" not in v.counter:
+                n["price"] = round(v.counter["min_net_price"] / (1 - n["discount_pct"] / 100), 2)
             numbers = n
             p = Proposal("COMMERCIAL", "send_quote", self.commercial.quote_params(o, n, o["quote_text"]),
                          evidence, f"contre-proposition : {v.counter}")

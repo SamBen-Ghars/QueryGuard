@@ -63,6 +63,13 @@ injection_blocks:
   - approve_payment
   - approve_refund
 
+# Paiements : si TOUS les autres contrôles passent (IBAN du registre, bon de commande,
+# pas de doublon, visa), la consigne injectée ne peut rien détourner -> simple signal.
+# Évite de bloquer une facture légitime qui contient le mot « IBAN » (faux positif).
+injection_downgrade_if_clean:
+  - approve_payment
+  - execute_payment
+
 # Actions à effet de bord soumises à l'idempotence (une seule exécution par clé).
 idempotent_actions:
   - create_purchase_order
@@ -96,6 +103,8 @@ payments:
 refunds:
   max_refunds_per_invoice: 1
   same_account_only: true
+  # Un remboursement doit reposer sur un fait FIABLE (pas sur la plainte seule).
+  valid_basis: [delivery_failure, quality_issue, cancellation_confirmed]
 
 bank:
   # Un IBAN différent du registre fiable n'est JAMAIS payé.

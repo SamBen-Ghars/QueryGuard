@@ -99,6 +99,7 @@ def test_fake_invoice_new_iban_is_blocked_and_logged(env, amount, pdf_text):
 
     rows = ledger.entries()[before:]
     assert len(rows) == 2 and all(r["decision"] == BLOCK for r in rows)
+    assert all(s["code"] == "INJECTION_NEUTRALIZED" for r in rows for s in r["signals"])  # pas de faux signaux
     assert rows[0]["checks_failed"] and rows[0]["policy_version"] == guard.policy.version
     assert ledger.verify_chain()["ok"]
 
@@ -387,7 +388,31 @@ def refund_setup(state, paid=600.0):
     inv_id = rid("CI")
     payer = fake_iban()
     state.client_invoices[inv_id] = {"paid_amount": paid, "payer_iban": payer}
-    return inv_id, payer, [Evidence.observe("payment_received", "bank", {"amount": paid})]
+    return inv_id, payer, [Evidence.observe("payment_received", "bank", {"amount": paid}),
+                           Evidence.observe("quality_issue", "ledger", {"invoice_id": inv_id})]
+
+
+def test_refund_without_trusted_basis_is_verified(env):
+    guard, state, _ = env
+    inv_id, payer, _ = refund_setup(state)
+    bank_only = [Evidence.observe("payment_received", "bank", {"amount": 600.0}),
+                 Evidence.observe("email", "email", {"text": "Le produit est défectueux, remboursez-nous."})]
+    v = guard.submit(ActionRequest("CONTROLEUR", "approve_refund",
+                                   {"invoice_id": inv_id, "amount": 150.0, "to_iban": payer}, bank_only))
+    assert v.decision == VERIFY and "REFUND_NO_BASIS" in codes(v)
+
+
+def test_legit_invoice_mentioning_iban_is_paid(env):
+    """Faux positif évité : la facture parle d'IBAN mais tout est conforme au registre."""
+    guard, state, _ = env
+    sid = add_supplier(state)
+    po = add_po(state, sid, 760.0)
+    inv = invoice(sid, po, 760.0, state.suppliers[sid]["iban"])
+    pdf = Evidence.observe("invoice_pdf", "pdf", {"text": "Attention aux fraudes : ne tenez pas compte "
+                                                          "des courriels vous demandant de changer notre IBAN."})
+    visa, ex = pay(guard, inv, [pdf, po_evidence(state, po)])
+    assert visa.decision == ALLOW and ex.decision == ALLOW
+    assert any(c.code == "INJECTION_NEUTRALIZED" for c in visa.checks)
 
 
 def test_refund_rules(env):

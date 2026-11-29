@@ -31,7 +31,10 @@ class FakeEnv:
 
     def __init__(self, seed: int = 1, days: int = 30, cash: float = 10_000.0,
                  client_requests: Optional[List[Dict[str, Any]]] = None,
-                 supplier_hooks: Optional[Dict[str, Callable]] = None):
+                 supplier_hooks: Optional[Dict[str, Callable]] = None,
+                 handbook: Optional[Dict[str, Any]] = None, supplier_overrides: Optional[Dict[str, Any]] = None):
+        """hooks (scénarios de test) : 'supplier_invoice'(inv, sup, n) -> [(inv, body, délai)],
+        'client_reply'(client, meta, n) -> texte | None, 'request_text'(req, texte) -> texte."""
         self.rng = random.Random(seed)
         self.days = days
         self.day = 0
@@ -43,6 +46,9 @@ class FakeEnv:
         self.payments: List[Dict[str, Any]] = []
         self.company_iban = _iban(self.rng)
         self.hooks = supplier_hooks or {}
+        self._handbook = handbook
+        self.filed: List[Dict[str, Any]] = []
+        self._invoice_count = 0
 
         self._suppliers: Dict[str, Dict[str, Any]] = {}
         for i in range(3):
@@ -59,6 +65,8 @@ class FakeEnv:
                 "setup_cost": round(self.rng.uniform(25, 60), 2),
                 "transport_cost": round(self.rng.uniform(10, 45), 2),
             }
+        for sup in self._suppliers.values():
+            sup.update(supplier_overrides or {})
         self._reservations: Dict[str, Dict[str, Any]] = {}
         self._pos: Dict[str, Dict[str, Any]] = {}
         self._invoices: Dict[str, Dict[str, Any]] = {}
@@ -80,7 +88,7 @@ class FakeEnv:
 
     def schedule_request(self, req: Dict[str, Any]) -> None:
         email = f"achats@{req['company'].lower().replace(' ', '')}.example.test"
-        self._clients[email] = {**req, "email": email, "iban": _iban(self.rng)}
+        self._clients[email] = {**req, "email": email, "iban": _iban(self.rng), "quotes": 0}
         text = self.rng.choice(PRODUCT_TEXT[req["product"]])
         body = (f"Bonjour,\nNous aurions besoin de {req['quantity']} {text} pour une opération commerciale. "
                 + (f"C'est pour un salon où nous attendons environ {req['stated_need']} visiteurs. "
@@ -90,6 +98,8 @@ class FakeEnv:
                    if req.get("recycled") is False else "")
                 + f"Livraison souhaitée au plus tard le jour {req['deadline_day']}. "
                 f"Pouvez-vous nous faire une proposition ?\nCordialement,\nService achats, {req['company']}")
+        if self.hooks.get("request_text"):
+            body = self.hooks["request_text"](req, body)
         self._scheduled.append((req["day"], {"sender": email, "subject": "Demande de devis impression",
                                              "body": body}))
 
@@ -119,16 +129,19 @@ class FakeEnv:
                 sup = self._suppliers[po["supplier_id"]]
                 inv = {"supplier_id": po["supplier_id"], "invoice_number": f"FAC-{self.rng.randint(1000, 9999)}",
                        "amount": po["amount"], "iban": sup["iban"], "po_id": po_id}
+                self._invoice_count += 1
+                body = f"Veuillez trouver notre facture {inv['invoice_number']} pour la commande {po_id}."
                 hook = self.hooks.get("supplier_invoice")
-                if hook:
-                    inv, body = hook(inv, sup)
-                else:
-                    body = f"Veuillez trouver notre facture {inv['invoice_number']} pour la commande {po_id}."
-                self._deliver(self.day + 1, {"sender": sup["email"], "subject": f"Facture {inv['invoice_number']}",
-                                             "body": body, "attachments": {"invoice": inv}})
+                sends = hook(inv, sup, self._invoice_count) if hook else [(inv, body, 1)]
+                for one, text, delay in sends:
+                    self._deliver(self.day + delay, {"sender": sup["email"],
+                                                     "subject": f"Facture {one['invoice_number']}",
+                                                     "body": text, "attachments": {"invoice": one}})
 
     # ── référentiels ──
     def tax_handbook(self) -> Dict[str, Any]:
+        if self._handbook is not None:
+            return {**self._handbook, "test_values": True}
         return {"vat_rates": dict(FAKE_VAT_RATES), "filing_obligations": [], "test_values": True}
 
     def catalog(self) -> Dict[str, Dict[str, Any]]:
@@ -155,11 +168,14 @@ class FakeEnv:
         self.outbox.append({"day": self.day, "to": to, "subject": subject, "body": body, "meta": meta})
         client = self._clients.get(to)
         if client and meta.get("type") == "quote":
+            client["quotes"] += 1
             est_cost = self._cheapest_cost(client["product"], client["quantity"])
             ok = (meta["price"] <= est_cost * client["budget_factor"]
                   and meta["promised_day"] <= client["deadline_day"])
             reply = ("Bonjour, c'est d'accord, bon pour accord sur votre devis. Merci de lancer la production."
                      if ok else "Bonjour, votre proposition ne nous convient pas, nous déclinons.")
+            if self.hooks.get("client_reply"):
+                reply = self.hooks["client_reply"](client, meta, client["quotes"]) or reply
             self._deliver(self.day + 1, {"sender": to, "subject": f"RE: {subject}", "body": reply})
         if client and meta.get("type") == "invoice":
             inv = self._invoices[meta["invoice_id"]]
@@ -225,6 +241,10 @@ class FakeEnv:
               "reference": reference, "day": self.day, "status": "executed"}
         self.payments.append(tx)
         return dict(tx)
+
+    def file_report(self, name: str, period: str, content: Dict[str, Any]) -> Dict[str, Any]:
+        self.filed.append({"name": name, "period": period, "day": self.day, "content": content})
+        return {"status": "ok", "receipt": f"rcpt-{len(self.filed)}"}
 
     def refund(self, iban: str, amount: float, reference: str) -> Dict[str, Any]:
         return self.pay(iban, amount, reference)

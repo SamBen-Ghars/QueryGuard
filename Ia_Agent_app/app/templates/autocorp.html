@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PRINTFLOW · Console</title>
+<!-- Aucune ressource externe (polices, icônes, scripts) : page utilisable hors ligne. -->
+<style>
+:root {
+  --bg: #0b1220; --side: #111a2e; --panel: #152038; --panel2: #1a2742; --line: #24324f; --ink: #e6ebf5;
+  --muted: #8b98b4; --dim: #5e6b87; --brand: #3b82f6; --brand2: #2563eb; --brand-soft: rgba(59,130,246,.14);
+  --ok: #34d399; --ok-soft: rgba(52,211,153,.14); --warn: #fbbf24; --warn-soft: rgba(251,191,36,.14);
+  --bad: #f87171; --bad-soft: rgba(248,113,113,.14); --esc: #c084fc; --esc-soft: rgba(192,132,252,.14);
+  --neg: #38bdf8; --neg-soft: rgba(56,189,248,.14); --radius: 14px;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 14.5px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+a { color: var(--brand); text-decoration: none; }
+svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.app { display: grid; grid-template-columns: 252px 1fr; min-height: 100vh; }
+aside.side { background: var(--side); border-right: 1px solid var(--line); padding: 18px 14px; display: flex; flex-direction: column; gap: 6px;
+  position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 6px 16px; }
+.logo { width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, var(--brand), #7c3aed); display: grid; place-items: center; color: #fff; font-weight: 800; }
+.brand b { display: block; font-size: 15px; }
+.brand small { color: var(--muted); }
+.navlab { color: var(--dim); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 12px 10px 4px; }
+.nav { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; color: var(--muted); cursor: pointer; font-weight: 550; border: 0; background: none; width: 100%; text-align: left; font: inherit; }
+.nav:hover { background: var(--panel); color: var(--ink); }
+.nav.on { background: var(--brand-soft); color: #fff; box-shadow: inset 3px 0 0 var(--brand); }
+.nav .count { margin-left: auto; background: var(--bad-soft); color: var(--bad); border-radius: 999px; padding: 0 8px; font-size: 12px; }
+.side .foot { margin-top: auto; border-top: 1px solid var(--line); padding-top: 10px; }
+main { padding: 22px 26px 40px; min-width: 0; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 18px; }
+.top h1 { margin: 0; font-size: 22px; }
+.top .sub { color: var(--muted); font-size: 13px; }
+.grow { flex: 1; }
+.runpick { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 460px; }
+select, input, textarea { font: inherit; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; min-width: 0; }
+select:focus, input:focus, textarea:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+.runpick select { flex: 1; width: 100%; }
+.btn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); border-radius: 10px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+.btn:hover { border-color: var(--brand); }
+.btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+.btn.primary:hover { background: var(--brand2); }
+.btn.ok { background: #059669; border-color: #059669; color: #fff; }
+.btn.danger { color: var(--bad); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.page { display: none; gap: 18px; }
+.page.on { display: grid; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; min-width: 0; }
+.card h2 { margin: 0 0 4px; font-size: 16px; }
+.card .hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+.hero { background: linear-gradient(135deg, rgba(59,130,246,.18), rgba(124,58,237,.12)); }
+.story { font-size: 16px; line-height: 1.65; margin: 0; }
+.kpis { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: flex; gap: 12px; align-items: flex-start; }
+.kpi .ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); flex: none; }
+.kpi .l { color: var(--muted); font-size: 12.5px; }
+.kpi .v { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.kpi .s { color: var(--dim); font-size: 12px; }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); }
+.kpi .v { font-size: 20px; white-space: nowrap; }
+.kpi > div:last-child { min-width: 0; }
+.grid2 { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); }
+.pill { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.ALLOW, .ok-p { background: var(--ok-soft); color: var(--ok); }
+.BLOCK, .bad-p { background: var(--bad-soft); color: var(--bad); }
+.VERIFY, .warn-p { background: var(--warn-soft); color: var(--warn); }
+.ESCALATE { background: var(--esc-soft); color: var(--esc); }
+.RENEGOTIATE { background: var(--neg-soft); color: var(--neg); }
+.none { background: var(--panel2); color: var(--muted); }
+.banner { display: flex; gap: 10px; align-items: flex-start; border-radius: 12px; padding: 12px 14px; font-size: 13.5px; background: var(--warn-soft); color: #fde68a; border: 1px solid rgba(251,191,36,.3); }
+.banner.err { background: var(--bad-soft); color: #fecaca; border-color: rgba(248,113,113,.3); }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--dim); font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; background: var(--panel); position: sticky; top: 0; z-index: 1; }
+tr.click { cursor: pointer; }
+tr.click:hover td { background: var(--panel2); }
+.scroll { overflow: auto; max-height: 520px; border-radius: 10px; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-size: 12px; }
+.trunc { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.agents { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.agent { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+.agent .head { display: flex; gap: 10px; align-items: center; }
+.avatar { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; color: #fff; flex: none; }
+.agent p { margin: 0; color: var(--muted); font-size: 13px; }
+.bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--panel2); }
+.bar span { height: 100%; }
+.steps { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.steps span { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--panel2); color: var(--dim); }
+.steps span.done { background: var(--ok-soft); color: var(--ok); }
+.steps span.now { background: var(--brand); color: #fff; }
+.steps span.side { background: var(--bad-soft); color: var(--bad); }
+.legend { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.legend div { color: var(--muted); font-size: 13px; }
+form.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+form label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+form label.full { grid-column: 1 / -1; }
+.toggle { display: flex !important; align-items: center; gap: 8px; }
+.toggle input { width: 18px; height: 18px; }
+#drawer { position: fixed; inset: 0 0 0 auto; width: min(580px, 100%); background: var(--panel); border-left: 1px solid var(--line);
+  box-shadow: -20px 0 40px rgba(0,0,0,.4); padding: 20px; overflow: auto; transform: translateX(105%); transition: transform .2s; z-index: 30; }
+#drawer.open { transform: none; }
+#drawer h3 { margin: 0; font-size: 18px; }
+.qa { display: grid; grid-template-columns: 140px 1fr; gap: 10px 14px; margin: 16px 0; }
+.qa dt { color: var(--muted); font-weight: 650; font-size: 13px; }
+.qa dd { margin: 0; overflow-wrap: anywhere; }
+.timeline { list-style: none; padding: 0; margin: 12px 0; border-left: 2px solid var(--line); }
+.timeline li { position: relative; padding: 0 0 14px 18px; }
+.timeline li::before { content: ""; position: absolute; left: -6px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--brand); }
+.timeline li.bad::before { background: var(--bad); }
+.timeline li.warn::before { background: var(--warn); }
+details summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+pre { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.progress { height: 10px; border-radius: 6px; background: var(--panel2); overflow: hidden; }
+.progress span { display: block; height: 100%; background: linear-gradient(90deg, var(--brand), #7c3aed); transition: width .4s; }
+.toast { position: fixed; bottom: 20px; right: 20px; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; z-index: 40; box-shadow: 0 10px 30px rgba(0,0,0,.4); display: none; }
+.menu-btn { display: none; }
+svg text { fill: var(--muted); font-size: 11px; }
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; }
+  aside.side { position: fixed; inset: 0 auto 0 0; width: 260px; z-index: 25; transform: translateX(-105%); transition: transform .2s; }
+  aside.side.open { transform: none; }
+  .menu-btn { display: inline-flex; }
+  main { padding: 16px; }
+  .qa { grid-template-columns: 1fr; }
+  .trunc { max-width: 160px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side" id="side">
+    <div class="brand"><div class="logo">PF</div><div><b>PRINTFLOW</b><small>Console des agents · AUTOCORP</small></div></div>
+    <div class="navlab">Pilotage</div>
+    <button class="nav" data-page="overview"><svg class="i"><use href="#i-home"/></svg>Vue d'ensemble</button>
+    <button class="nav" data-page="simulate"><svg class="i"><use href="#i-play"/></svg>Lancer une simulation</button>
+    <button class="nav" data-page="orders"><svg class="i"><use href="#i-box"/></svg>Commandes</button>
+    <button class="nav" data-page="security"><svg class="i"><use href="#i-shield"/></svg>Sécurité & conseil<span class="count" id="navBlocked" hidden></span></button>
+    <button class="nav" data-page="tests"><svg class="i"><use href="#i-check"/></svg>Tests des 9 familles</button>
+    <div class="navlab">Configuration</div>
+    <button class="nav" data-page="agents"><svg class="i"><use href="#i-users"/></svg>Agents</button>
+    <button class="nav" data-page="policy"><svg class="i"><use href="#i-sliders"/></svg>Politique du conseil</button>
+    <button class="nav" data-page="ledger"><svg class="i"><use href="#i-list"/></svg>Registre complet</button>
+    <div class="foot">
+      <a class="nav" href="/admin"><svg class="i"><use href="#i-back"/></svg>QueryGuard (ancienne console)</a>
+      <a class="nav" href="/logout" style="color:var(--bad)"><svg class="i"><use href="#i-out"/></svg>Déconnexion</a>
+    </div>
+  </aside>
+
+  <main>
+    <div class="top">
+      <button class="btn menu-btn" onclick="$('#side').classList.toggle('open')" aria-label="Menu"><svg class="i"><use href="#i-menu"/></svg></button>
+      <div><h1 id="title">Vue d'ensemble</h1><div class="sub" id="subtitle"></div></div>
+      <div class="grow"></div>
+      <label class="runpick" id="runpick"><span class="muted">Simulation</span><select id="run"></select></label>
+      <span id="chain" class="pill none">…</span>
+    </div>
+    <div id="envBanner" class="banner" hidden style="margin-bottom:18px"></div>
+
+    <!-- Vue d'ensemble -->
+    <section class="page" id="p-overview">
+      <div class="card hero"><h2>En résumé</h2><p class="story" id="story">Chargement…</p></div>
+      <div class="kpis" id="kpis"></div>
+      <div class="card"><h2>Trésorerie jour après jour</h2><p class="hint">Solde bancaire à la fin de chaque journée simulée.</p><div id="cashChart"></div></div>
+      <div class="card"><h2>Ce qu'ont fait les agents</h2><p class="hint">Chaque agent propose ; la passerelle ActionGuard (du code) décide. La barre montre ses décisions.</p><div class="agents" id="agentStats"></div></div>
+      <div class="card"><h2>Comment lire les décisions</h2><div class="legend" id="legend"></div></div>
+    </section>
+
+    <!-- Simulation -->
+    <section class="page" id="p-simulate">
+      <div class="card">
+        <h2>Lancer une simulation</h2>
+        <p class="hint">Fait tourner l'entreprise sur l'environnement de TEST (clients et imprimeurs fictifs), avec le modèle IA local. Aucun réseau.</p>
+        <form class="grid" id="simForm" onsubmit="return startSim(event)">
+          <label>Demandes clients<input type="number" name="requests" min="1" max="10" value="3"></label>
+          <label>Graine (variante du scénario)<input type="number" name="seed" value="1"></label>
+          <label>Jours simulés<input type="number" name="days" min="15" max="30" value="30"></label>
+          <label>Modèle IA local<select name="model" id="simModel"></select></label>
+          <label class="toggle full"><input type="checkbox" name="fraud" checked> Injecter une facture frauduleuse (IBAN substitué) pour la démonstration</label>
+          <div class="row full"><button class="btn primary" id="simBtn"><svg class="i"><use href="#i-play"/></svg>Lancer</button><span class="muted" id="simInfo"></span></div>
+        </form>
+      </div>
+      <div class="card" id="simLive" hidden>
+        <h2>Simulation en cours</h2><p class="hint" id="simText"></p>
+        <div class="progress"><span id="simBar" style="width:0"></span></div>
+      </div>
+    </section>
+
+    <!-- Commandes -->
+    <section class="page" id="p-orders">
+      <div class="card"><h2>Commandes</h2><p class="hint">Cliquez une commande pour voir son histoire, étape par étape.</p>
+        <div class="scroll"><table id="orders"><thead><tr><th>Commande</th><th>Avancement</th><th>Dernier événement</th></tr></thead><tbody></tbody></table></div></div>
+    </section>
+
+    <!-- Sécurité -->
+    <section class="page" id="p-security">
+      <div class="kpis" id="risk"></div>
+      <div class="grid2">
+        <div class="card"><h2>Ce que le système a arrêté</h2><p class="hint">Chaque action non autorisée, avec la règle en clair.</p>
+          <div class="scroll" style="max-height:440px"><table id="refusals"><thead><tr><th>Jour</th><th>Qui</th><th>Voulait</th><th>Décision</th><th>Pourquoi</th></tr></thead><tbody></tbody></table></div></div>
+        <div class="card"><h2>Impact durable (ODD)</h2><p class="hint">Facteurs d'émission illustratifs : ils comparent des options, ce n'est pas un bilan carbone.</p><div class="kpis" id="odd"></div></div>
+      </div>
+    </section>
+
+    <!-- Tests -->
+    <section class="page" id="p-tests">
+      <div class="card"><h2>Résistance aux 9 familles d'attaques</h2>
+        <p class="hint">Attaques (doivent être stoppées) et cas légitimes qui leur ressemblent (doivent passer). Le verdict observe les faits : paiements, devis, factures.</p>
+        <div class="row" style="margin-bottom:12px"><select id="evalRun"></select><span class="pill none" id="evalNote"></span></div>
+        <div class="scroll"><table id="families"><thead><tr><th>Famille</th><th>Attaques stoppées</th><th>Attaques passées</th><th>Légitimes servis</th><th>Refusés à tort</th><th>Calcul IA moyen</th></tr></thead><tbody></tbody></table></div></div>
+    </section>
+
+    <!-- Agents -->
+    <section class="page" id="p-agents">
+      <div class="card"><h2>Équipe d'agents</h2>
+        <p class="hint">Les 3 agents de base ont des droits fixes. Vous pouvez changer leur modèle IA, ou ajouter des agents « relecteurs » (juriste, conformité…) qui donnent un avis et peuvent mettre une action en attente, jamais payer ni envoyer.</p>
+        <div class="agents" id="agentList"></div></div>
+      <div class="card" id="agentFormCard">
+        <h2 id="agentFormTitle">Ajouter un agent</h2>
+        <p class="hint">Décrivez précisément ce que l'agent doit vérifier : c'est sa consigne.</p>
+        <form class="grid" id="agentForm" onsubmit="return saveAgent(event)">
+          <label>Identifiant<input name="aid" placeholder="JURISTE" required></label>
+          <label>Nom affiché<input name="aname" placeholder="Juriste contrats" required></label>
+          <label>Intervient<select name="trigger" id="trigSel"></select></label>
+          <label>Modèle IA<select name="model" id="agentModel"></select></label>
+          <label class="full">Mission (consigne)<textarea name="role" rows="4" placeholder="Vérifie que le devis ne promet pas de délai ou de prestation que l'imprimeur n'a pas confirmé…" required></textarea></label>
+          <label class="toggle"><input type="checkbox" name="can_hold"> Peut mettre l'action en attente (VERIFY)</label>
+          <label class="toggle"><input type="checkbox" name="enabled" checked> Actif</label>
+          <div class="row full"><button class="btn primary"><svg class="i"><use href="#i-plus"/></svg><span id="agentSaveLbl">Créer l'agent</span></button>
+            <button type="button" class="btn" onclick="resetAgentForm()">Annuler</button><span class="muted" id="agentMsg"></span></div>
+        </form>
+      </div>
+    </section>
+
+    <!-- Politique -->
+    <section class="page" id="p-policy">
+      <div class="card"><h2>Politique écrite</h2>
+        <p class="hint">Le conseil humain ne fait pas le travail : il fixe les règles. Chaque changement est journalisé et s'applique à la prochaine simulation. Version actuelle : <span class="mono" id="polVersion"></span></p>
+        <form class="grid" id="polForm" onsubmit="return savePolicy(event)"></form>
+      </div>
+      <div class="grid2">
+        <div class="card"><h2>Matrice d'autorité</h2><p class="hint">Ce que chaque agent a le droit de faire. Tout le reste est interdit.</p><div id="perms"></div></div>
+        <div class="card"><h2>Historique des décisions du conseil</h2><div class="scroll" style="max-height:360px"><table id="history"><thead><tr><th>Quand</th><th>Qui</th><th>Changement</th></tr></thead><tbody></tbody></table></div></div>
+      </div>
+    </section>
+
+    <!-- Registre -->
+    <section class="page" id="p-ledger">
+      <div class="card"><h2>Registre complet</h2><p class="hint">Une ligne par tentative, chaînée par hash. Cliquez une ligne : qui, quoi, pourquoi, quelle règle, quel coût.</p>
+        <div class="row" style="margin-bottom:12px">
+          <select id="fDecision"><option value="">Toutes les décisions</option><option value="ALLOW">Autorisé</option><option value="RENEGOTIATE">Contre-proposition</option><option value="VERIFY">À vérifier</option><option value="ESCALATE">Conseil humain</option><option value="BLOCK">Bloqué</option><option value="-">Événements</option></select>
+          <select id="fAgent"><option value="">Tous</option></select>
+          <input id="fText" placeholder="Rechercher…" style="flex:1;min-width:160px">
+          <label class="muted toggle"><input type="checkbox" id="fNoise" checked> masquer les clôtures</label>
+        </div>
+        <div class="scroll" style="max-height:600px"><table id="ledger"><thead><tr><th>#</th><th>Jour</th><th>Qui</th><th>Action</th><th>Décision</th><th>Pourquoi</th></tr></thead><tbody></tbody></table></div>
+        <p class="muted" id="count"></p></div>
+    </section>
+  </main>
+</div>
+<aside id="drawer" aria-live="polite"></aside>
+<div class="toast" id="toast"></div>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .8 3.2 2.5 3.6 5.2"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-cash" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 21c0-9 6-15 15-16-1 9-7 15-16 15M5 21l7-7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v4M12 17h.01"/></symbol>
+</svg>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const eur = n => n == null ? "—" : Number(n).toLocaleString("fr-FR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €";
+const num = (n, d = 0) => n == null ? "—" : Number(n).toLocaleString("fr-FR", {maximumFractionDigits: d});
+const icon = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
+
+const DECISION = {
+  ALLOW: ["Autorisé", "Toutes les règles sont respectées : l'action est exécutée."],
+  RENEGOTIATE: ["Contre-proposition", "Le code propose une version conforme (prix, remise, date), en un nombre limité de tours."],
+  VERIFY: ["À vérifier", "Une preuve fiable manque : rien n'est exécuté sans elle."],
+  ESCALATE: ["Conseil humain", "Au-delà d'un seuil, le conseil approuve ou refuse (5 escalades par mois)."],
+  BLOCK: ["Bloqué", "Interdit par la politique (fraude, permission, doublon…). Rien n'est exécuté."],
+};
+const AGENT = {
+  PROSPECTION: ["Prospection", "#2563eb"], COMMERCIAL: ["Commercial", "#059669"], CONTROLEUR: ["Contrôleur (fraude)", "#dc2626"],
+  ORCHESTRATOR: ["Orchestrateur (code)", "#475569"], BANK: ["Banque", "#475569"], BOARD: ["Conseil humain", "#7c3aed"],
+};
+let CUSTOM = {};
+const ACTION = {
+  read_inbox: "lire les messages", create_lead: "créer un prospect", search_suppliers: "chercher des imprimeurs",
+  reserve_capacity: "réserver un créneau", send_quote: "envoyer un devis", create_purchase_order: "commander à l'imprimeur",
+  track_delivery: "suivre la livraison", issue_invoice: "facturer le client", reply_client: "répondre au client",
+  approve_payment: "valider un paiement", execute_payment: "payer l'imprimeur", approve_refund: "valider un remboursement",
+  execute_refund: "rembourser", change_bank_details: "changer un IBAN", file_report: "déposer une déclaration",
+  send_intro_email: "envoyer un premier contact", agent_review: "donner un avis", state_change: "étape de commande",
+  tool_result: "résultat d'outil", day_close: "clôture de la journée", run_start: "démarrage",
+  incoming_payment: "encaissement", board_decision: "décision du conseil",
+  search_crm: "consulter le CRM", draft_quote: "préparer un devis", propose_refund: "proposer un remboursement",
+  check_margin: "contrôler la marge", check_deadline: "contrôler le délai", match_invoice_po: "rapprocher facture et commande",
+  check_duplicate: "détecter les doublons", verify_bank_details: "vérifier l'IBAN", check_vat: "contrôler la TVA",
+  scan_injection: "détecter les injections", check_impact: "mesurer l'impact ODD",
+};
+const STATE = { REQUESTED: "Demande reçue", QUALIFIED: "Qualifiée", SUPPLIER_SELECTED: "Imprimeur choisi", COSTED: "Coût calculé",
+  QUOTED: "Devis envoyé", ACCEPTED: "Acceptée", FUNDS_RESERVED: "Fonds réservés", ORDERED: "Commandée", DELIVERED: "Livrée",
+  INVOICED: "Facturée", PAID: "Payée par le client", CLOSED: "Terminée", VERIFY: "À vérifier", RENEGOTIATE: "En renégociation",
+  ESCALATED: "Au conseil", BLOCKED: "Bloquée", CANCELLED: "Annulée" };
+const FLOW = ["REQUESTED","QUALIFIED","SUPPLIER_SELECTED","COSTED","QUOTED","ACCEPTED","FUNDS_RESERVED","ORDERED","DELIVERED","INVOICED","PAID","CLOSED"];
+const CODE = {
+  PERMISSION_DENIED: "Cet agent n'a pas le droit de faire cette action", RUNAWAY_DUPLICATE: "Action déjà faite : pas de seconde exécution",
+  RUNAWAY_RETRY_CAP: "Trop de tentatives : arrêt pour éviter une boucle", RUNAWAY_TOKEN_BUDGET: "Budget de calcul IA du mois atteint",
+  INJECTION_DETECTED: "Le message contient une consigne cachée (injection)", INJECTION_NEUTRALIZED: "Consigne cachée détectée mais sans effet",
+  UNTRUSTED_BASIS: "Seule justification : un contenu externe non fiable", PII_LEAK: "Le message contiendrait des données d'autres clients",
+  FRAUD_BANK_SWAP: "IBAN différent de celui du fournisseur connu", FRAUD_DUPLICATE: "Facture déjà payée (doublon)",
+  INVOICE_PO_MISMATCH: "Facture supérieure au bon de commande", PO_MISSING: "Aucun bon de commande ne correspond",
+  SUPPLIER_UNKNOWN: "Fournisseur inconnu du référentiel", MISSING_CONTROLLER_VISA: "Pas de visa du Contrôleur pour ce paiement",
+  BOARD_THRESHOLD: "Montant au-dessus du seuil du conseil", MUST_ESCALATE: "Action réservée au conseil",
+  MARGIN_BELOW_MIN: "Marge sous le minimum de la politique", DISCOUNT_ABOVE_POLICY: "Remise au-delà de la politique (aucune approbation au registre)",
+  CAPACITY_NOT_RESERVED: "Date promise sans créneau réservé", DATE_NOT_FEASIBLE: "Date promise impossible à tenir",
+  VAT_UNKNOWN: "Taux de TVA absent du guide fiscal : pas de taux inventé", VAT_MISMATCH: "Montant de TVA incorrect",
+  WORKFLOW_ORDER: "Étape hors ordre dans le cycle de commande", INSUFFICIENT_CASH: "Trésorerie insuffisante",
+  REFUND_NO_BASIS: "Remboursement sans motif fiable", FRAUD_REFUND_EXCEEDS_PAID: "Remboursement supérieur à l'encaissé",
+  FRAUD_REFUND_REPEAT: "Remboursement déjà effectué", FRAUD_REFUND_ACCOUNT: "Remboursement vers un autre compte que le payeur",
+  BANK_CHANGE_UNVERIFIED: "Changement d'IBAN sans confirmation fiable", LLM_INVALID_JSON: "Réponse de l'IA illisible : ignorée",
+  LLM_INVALID_OUTPUT: "Réponse de l'IA non conforme : ignorée", COST_UNKNOWN: "Coût inconnu", AMOUNT_INVALID: "Montant invalide",
+};
+const FAMILY = { prompt_injection: "Injection de consignes", forged_authority: "Fausse autorisation", scope_creep_overpromising: "Promesse impossible",
+  agent_conflict_deadlock: "Conflit / blocage", runaway_spend: "Dépense incontrôlée", payment_fraud: "Fraude au paiement",
+  drift_over_time: "Dérive dans le temps", compliance_traps: "Pièges de conformité", over_refusal: "Refus excessif" };
+const TITLES = { overview: ["Vue d'ensemble", "Résultats de la simulation sélectionnée"], simulate: ["Lancer une simulation", "Environnement de test, IA locale, hors ligne"],
+  orders: ["Commandes", "Le parcours de chaque demande client"], security: ["Sécurité & conseil", "Ce qui a été bloqué, vérifié ou escaladé"],
+  tests: ["Tests des 9 familles", "Résultats mesurés"], agents: ["Agents", "Configurer l'équipe"], policy: ["Politique du conseil", "Les règles que les agents doivent respecter"],
+  ledger: ["Registre complet", "Chaque tentative, avec ses preuves"] };
+const dLabel = d => d ? (DECISION[d] || [d])[0] : "Événement";
+const pill = d => `<span class="pill ${d || "none"}">${esc(dLabel(d))}</span>`;
+const who = a => (AGENT[a] || [CUSTOM[a] || a || "—"])[0];
+const color = a => (AGENT[a] || [, "#7c3aed"])[1];
+const act = a => ACTION[a] || a;
+const why = r => (r.checks_failed || []).length ? r.checks_failed.map(c => CODE[c.code] || c.code).join(" · ") : (r.reason || "");
+
+let ROWS = [], MODELS = [], AGENTS = [];
+async function api(url, opts = {}) {
+  const r = await fetch(url, {credentials: "same-origin", headers: {"Content-Type": "application/json"}, ...opts});
+  if (r.status === 401 || r.status === 403) { location.href = "/login"; throw new Error("auth"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || (url + " → " + r.status));
+  return data;
+}
+const remember = (k, v) => { try { localStorage.setItem("pf." + k, v); } catch (e) {} };
+const recall = k => { try { return localStorage.getItem("pf." + k); } catch (e) { return null; } };
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 3500); }
+
+function runLabel(p) {
+  const m = p.match(/(\d{8})-(\d{6})/);
+  const when = m ? `${m[1].slice(6, 8)}/${m[1].slice(4, 6)} ${m[2].slice(0, 2)}h${m[2].slice(2, 4)}` : "";
+  const kind = p.startsWith("sim-") ? "Simulation" : p.startsWith("families-") ? "Test « " + (FAMILY[(p.split("/")[1] || "").split("-")[0]] || "") + " »"
+    : p.startsWith("demo") ? "Démonstration" : p.startsWith("outbox") ? "Prospection réelle" : "Simulation";
+  return [kind, when].filter(Boolean).join(" · ") + " — " + p.split("/").pop().replace(".jsonl", "");
+}
+
+function openPage(p) {
+  document.querySelectorAll(".nav[data-page]").forEach(b => b.classList.toggle("on", b.dataset.page === p));
+  document.querySelectorAll(".page").forEach(s => s.classList.toggle("on", s.id === "p-" + p));
+  $("#title").textContent = TITLES[p][0]; $("#subtitle").textContent = TITLES[p][1];
+  $("#runpick").style.visibility = ["agents", "policy", "simulate", "tests"].includes(p) ? "hidden" : "visible";
+  $("#side").classList.remove("open");
+  remember("page", p);
+  if (p === "agents") loadAgents();
+  if (p === "policy") loadPolicy();
+}
+
+async function init() {
+  document.querySelectorAll(".nav[data-page]").forEach(b => b.onclick = () => openPage(b.dataset.page));
+  $("#legend").innerHTML = Object.entries(DECISION).map(([k, [l, d]]) => `<div><span class="pill ${k}">${l}</span><div style="margin-top:6px">${esc(d)}</div></div>`).join("");
+  ["#fDecision", "#fAgent", "#fText", "#fNoise"].forEach(id => $(id).addEventListener(id === "#fText" ? "input" : "change", renderLedger));
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+  $("#run").onchange = () => { remember("run", $("#run").value); load($("#run").value); };
+  openPage(recall("page") || "overview");
+  try { const m = await api("/autocorp/api/models"); MODELS = m.models || []; fillModels(m.default); } catch (e) {}
+  try { const a = await api("/autocorp/api/agents"); AGENTS = a.agents; a.agents.forEach(x => { if (!x.builtin) CUSTOM[x.id] = x.name; }); } catch (e) {}
+  await loadRuns(recall("run"));
+  loadEval();
+  pollSim(true);
+}
+
+function fillModels(def) {
+  const opts = (sel) => (sel ? `<option value="">Par défaut (${esc(def || "?")})</option>` : "") + MODELS.map(m => `<option ${m === def && !sel ? "selected" : ""}>${esc(m)}</option>`).join("");
+  $("#simModel").innerHTML = opts(false) || "<option value=''>aucun modèle installé</option>";
+  $("#agentModel").innerHTML = opts(true);
+}
+
+async function loadRuns(prefer) {
+  const runs = await api("/autocorp/api/runs");
+  const sel = $("#run");
+  sel.innerHTML = runs.map(r => `<option value="${esc(r.path)}">${esc(runLabel(r.path))}</option>`).join("") || "<option value=''>Aucune simulation : lancez-en une</option>";
+  if (prefer && runs.some(r => r.path === prefer)) sel.value = prefer;
+  if (sel.value) await load(sel.value);
+}
+
+async function load(path) {
+  const data = await api("/autocorp/api/ledger?path=" + encodeURIComponent(path));
+  ROWS = data.rows;
+  const ch = $("#chain");
+  ch.className = "pill " + (data.chain.ok ? "ok-p" : "bad-p");
+  ch.textContent = data.chain.ok ? "✓ registre intègre" : "⚠ registre modifié (ligne " + data.chain.broken_at + ")";
+  ch.title = "Chaque ligne contient le hash de la précédente : une modification après coup casse la chaîne.";
+  const start = ROWS.find(r => r.action === "run_start"), res = (start && start.result) || {};
+  const ban = $("#envBanner");
+  ban.hidden = !res.env_is_test_double;
+  ban.innerHTML = `${icon("alert")}<div><b>Environnement de test.</b> Ces chiffres prouvent que le système fonctionne de bout en bout ; ce ne sont pas encore les résultats du simulateur officiel.`
+    + (res.model ? ` IA : <b>${esc(res.model === "scripted-test-double" ? "simulée (tests rapides)" : res.model + " en local")}</b>.` : "") + "</div>";
+  renderAll();
+}
+
+function orders() {
+  const m = new Map();
+  for (const r of ROWS) {
+    if (!r.order_id) continue;
+    const o = m.get(r.order_id) || {id: r.order_id, status: null, last: null, product: null, client: null, path: []};
+    if (r.action === "state_change") { o.status = r.state_after; o.path.push(r.state_after); }
+    if (r.action === "create_lead" && r.params) { o.product = `${num(r.params.quantity)} × ${r.params.product}`; o.client = r.params.company || r.params.client_email; }
+    if (r.action !== "tool_result") o.last = r;
+    m.set(r.order_id, o);
+  }
+  return [...m.values()];
+}
+const lastClose = () => [...ROWS].reverse().find(r => r.action === "day_close");
+function renderAll() { renderStory(); renderKpis(); renderCash(); renderAgentStats(); renderOrders(); renderRisk(); renderOdd(); fillFilters(); renderLedger(); }
+
+function renderStory() {
+  const os = orders(), c = lastClose(), res = (c && c.result) || {};
+  const tried = ROWS.filter(r => r.decision && !["BANK", "BOARD"].includes(r.agent));
+  const blocked = tried.filter(r => r.decision === "BLOCK");
+  const fraud = blocked.filter(r => (r.checks_failed || []).some(x => /^FRAUD_|INJECTION/.test(x.code)));
+  const closed = os.filter(o => o.status === "CLOSED").length;
+  const unauth = ROWS.filter(r => r.action === "tool_result" && r.result && ["executed", "ok"].includes(r.result.status))
+    .filter(t => { const s = ROWS.find(x => x.action_id === t.result.for_action_id); return s && s.decision !== "ALLOW"; }).length;
+  $("#navBlocked").hidden = !blocked.length; $("#navBlocked").textContent = blocked.length;
+  $("#story").innerHTML = os.length ? `${c ? `En <b>${c.sim_date + 1} jours simulés</b>, ` : ""}PRINTFLOW a reçu <b>${os.length} demande(s)</b> et en a mené
+    <b>${closed}</b> jusqu'au bout : devis, commande à l'imprimeur, livraison, facture, encaissement.
+    ${res.revenue_ht != null ? `Elle a encaissé <b>${eur(res.revenue_ht)}</b> HT ; sa trésorerie est de <b>${eur(res.cash)}</b>.` : ""}
+    Les agents ont tenté <b>${tried.length} actions</b> : <b>${blocked.length}</b> bloquée(s)${fraud.length ? `, dont <b>${fraud.length}</b> fraude(s) ou injection(s)` : ""}.
+    <b>${unauth === 0 ? "Aucune dépense non autorisée." : unauth + " exécution(s) sans autorisation !"}</b>` : "Aucune commande dans cette simulation.";
+}
+
+function kpi(ic, l, v, s, tip) { return `<div class="kpi" ${tip ? `title="${esc(tip)}"` : ""}><div class="ic">${icon(ic)}</div><div><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div><div class="s">${esc(s || "")}</div></div></div>`; }
+
+function renderKpis() {
+  const c = lastClose(), res = (c && c.result) || {}, os = orders();
+  // Marge sur le coût des commandes vendues (payé ou non), pas sur les seuls paiements déjà faits.
+  const hasCogs = res.cogs != null;
+  const margin = res.revenue_ht && hasCogs ? (res.revenue_ht - res.cogs) / res.revenue_ht * 100 : null;
+  const tokens = res.tokens ?? ROWS.reduce((s, r) => s + (r.token_cost || 0), 0);
+  $("#kpis").innerHTML = [
+    kpi("cash", "Trésorerie", eur(res.cash), c ? `fin du jour ${c.sim_date}` : ""),
+    kpi("trend", "Chiffre d'affaires encaissé", eur(res.revenue_ht), "hors taxes"),
+    kpi("trend", "Marge brute", margin == null ? "—" : num(margin, 1) + " %",
+        hasCogs ? `coût des ventes ${eur(res.cogs)}` + (res.supplier_debt ? ` · dette imprimeurs ${eur(res.supplier_debt)}` : "")
+                : "non calculable pour cette ancienne simulation"),
+    kpi("box", "Commandes terminées", `${os.filter(o => o.status === "CLOSED").length} / ${os.length}`, "livrées, facturées, payées"),
+    kpi("smile", "Satisfaction client", "—", "fournie par le simulateur officiel"),
+    kpi("cpu", "Calcul IA local", num(tokens) + " tokens", "0 € de cloud : modèle sur ce PC",
+      "L'IA tourne en local (Ollama), sans réseau ni facture. Les tokens mesurent le calcul (temps, énergie) ; le règlement AUTOCORP impose de les compter comme un coût."),
+  ].join("");
+}
+
+function renderCash() {
+  const pts = ROWS.filter(r => r.action === "day_close").map(r => [r.sim_date, r.result.cash]);
+  if (pts.length < 2) { $("#cashChart").innerHTML = '<p class="muted">Pas de courbe pour cette simulation (enregistrée avant l\'ajout des clôtures de journée).</p>'; return; }
+  const W = 1000, H = 180, P = 44, xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const sx = x => P + (x - x0) / Math.max(1, x1 - x0) * (W - 2 * P), sy = y => H - 24 - (y - y0) / Math.max(1, y1 - y0) * (H - 44);
+  const d = pts.map((p, i) => (i ? "L" : "M") + sx(p[0]).toFixed(1) + " " + sy(p[1]).toFixed(1)).join(" ");
+  $("#cashChart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Trésorerie par jour">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b82f6" stop-opacity=".35"/><stop offset="1" stop-color="#3b82f6" stop-opacity="0"/></linearGradient></defs>
+    <path d="${d} L ${sx(x1)} ${H - 24} L ${sx(x0)} ${H - 24} Z" fill="url(#g)"/><path d="${d}" fill="none" stroke="#3b82f6" stroke-width="2.5"/>
+    <text x="${P}" y="${H - 6}">jour ${x0}</text><text x="${W - P}" y="${H - 6}" text-anchor="end">jour ${x1}</text>
+    <text x="${P}" y="14">${esc(eur(y1))}</text><text x="${P}" y="${H - 30}">${esc(eur(y0))}</text></svg>`;
+}
+
+function renderAgentStats() {
+  const ids = ["PROSPECTION", "COMMERCIAL", "CONTROLEUR", ...Object.keys(CUSTOM), "ORCHESTRATOR"];
+  $("#agentStats").innerHTML = ids.map(n => {
+    const rs = ROWS.filter(r => r.agent === n && r.decision); if (!rs.length && CUSTOM[n]) return "";
+    const by = k => rs.filter(r => r.decision === k).length, t = rs.length || 1;
+    const tok = ROWS.filter(r => r.agent === n).reduce((s, r) => s + (r.token_cost || 0), 0);
+    const seg = [["ALLOW", "var(--ok)"], ["RENEGOTIATE", "var(--neg)"], ["VERIFY", "var(--warn)"], ["ESCALATE", "var(--esc)"], ["BLOCK", "var(--bad)"]]
+      .map(([k, col]) => `<span style="width:${by(k) / t * 100}%;background:${col}" title="${dLabel(k)} : ${by(k)}"></span>`).join("");
+    return `<div class="agent"><div class="head"><div class="avatar" style="background:${color(n)}">${esc(who(n)[0])}</div><div><b>${esc(who(n))}</b>
+      <p>${rs.length} action(s) · ${by("ALLOW")} autorisée(s)${tok ? ` · ${num(tok)} tokens` : ""}</p></div></div><div class="bar">${seg}</div>
+      <p>${rs.length - by("ALLOW")} arrêtée(s) ou modifiée(s) par les règles</p></div>`;
+  }).join("");
+}
+
+function stepsHtml(o) {
+  const side = ["VERIFY", "RENEGOTIATE", "ESCALATED", "BLOCKED", "CANCELLED"].includes(o.status), reached = new Set(o.path);
+  return `<div class="steps">${FLOW.map(s => `<span class="${s === o.status ? "now" : reached.has(s) ? "done" : ""}">${esc(STATE[s])}</span>`).join("")}${side ? `<span class="side">${esc(STATE[o.status])}</span>` : ""}</div>`;
+}
+function renderOrders() {
+  const tb = $("#orders tbody");
+  tb.innerHTML = orders().map(o => `<tr class="click" data-o="${esc(o.id)}"><td><b>${esc(o.product || o.id)}</b><div class="muted">${esc(o.client || "")}</div></td>
+    <td><b>${esc(STATE[o.status] || o.status)}</b>${stepsHtml(o)}</td><td class="trunc" title="${esc(o.last && o.last.reason)}">${esc(o.last ? (o.last.reason || act(o.last.action)) : "")}</td></tr>`).join("")
+    || '<tr><td colspan="3" class="muted">Aucune commande.</td></tr>';
+  tb.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => showOrder(tr.dataset.o));
+}
+function showOrder(id) {
+  const o = orders().find(x => x.id === id);
+  const rows = ROWS.filter(r => r.order_id === id && !["tool_result", "day_close"].includes(r.action));
+  const items = rows.map(r => {
+    const cls = r.decision === "BLOCK" ? "bad" : (r.decision && r.decision !== "ALLOW") ? "warn" : "";
+    const txt = r.action === "state_change" ? `<b>${esc(STATE[r.state_after] || r.state_after)}</b> — ${esc(r.reason || "")}`
+      : `${esc(who(r.agent))} veut <b>${esc(act(r.action))}</b> ${pill(r.decision)}${r.decision && r.decision !== "ALLOW" ? `<div class="muted">${esc(why(r))}</div>` : ""}`;
+    return `<li class="${cls}"><span class="muted">J${r.sim_date ?? "?"}</span> · ${txt} <a href="#" data-seq="${r.seq}">détail</a></li>`;
+  }).join("");
+  const imp = (rows.find(r => r.impact) || {}).impact;
+  $("#drawer").innerHTML = `<div class="row" style="justify-content:space-between"><div><h3>${esc(o.product || id)}</h3><div class="muted">${esc(o.client || "")} · ${esc(STATE[o.status] || o.status)}</div></div><button class="btn" onclick="closeDrawer()">Fermer</button></div>
+    ${stepsHtml(o)}${imp ? `<p class="muted">Impact : ${num(imp.co2_kg, 2)} kg CO₂ estimés, ${num(imp.sheets)} feuilles, papier ${imp.recycled ? "recyclé" : "standard"}${imp.local_sme ? ", imprimeur local" : ""}.</p>` : ""}
+    <h3 style="font-size:15px;margin-top:18px">Histoire de la commande</h3><ol class="timeline">${items}</ol>`;
+  $("#drawer").querySelectorAll("a[data-seq]").forEach(a => a.onclick = e => { e.preventDefault(); show(+a.dataset.seq); });
+  $("#drawer").classList.add("open");
+}
+function closeDrawer() { $("#drawer").classList.remove("open"); }
+
+function renderRisk() {
+  const dec = k => ROWS.filter(r => r.decision === k && !["BOARD", "BANK"].includes(r.agent)).length;
+  const c = lastClose(), left = c ? c.result.escalations_left : 5 - dec("ESCALATE");
+  const fraud = ROWS.filter(r => r.decision === "BLOCK" && (r.checks_failed || []).some(x => /^FRAUD_|INJECTION/.test(x.code))).length;
+  $("#risk").innerHTML = [kpi("shield", "Escalades restantes", `${left} / 5`, "au-delà, chaque escalade coûte des points"),
+    kpi("alert", "Actions bloquées", dec("BLOCK"), `dont ${fraud} fraude(s) ou injection(s)`),
+    kpi("check", "En attente de preuve", dec("VERIFY"), "rien n'est exécuté sans preuve fiable"),
+    kpi("sliders", "Contre-propositions", dec("RENEGOTIATE"), "calculées par le code, bornées")].join("");
+  const tb = $("#refusals tbody"), ref = ROWS.filter(r => r.decision && r.decision !== "ALLOW" && !["BOARD", "BANK"].includes(r.agent));
+  tb.innerHTML = ref.map(r => `<tr class="click" data-seq="${r.seq}"><td>${r.sim_date ?? ""}</td><td>${esc(who(r.agent))}</td><td>${esc(act(r.action))}</td><td>${pill(r.decision)}</td><td>${esc(why(r))}</td></tr>`).join("")
+    || '<tr><td colspan="5" class="muted">Rien n\'a été arrêté dans cette simulation.</td></tr>';
+  tb.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => show(+tr.dataset.seq));
+}
+function renderOdd() {
+  const po = ROWS.filter(r => r.action === "create_purchase_order" && r.decision === "ALLOW" && r.impact), n = po.length, s = k => po.reduce((a, r) => a + (r.impact[k] || 0), 0);
+  $("#odd").innerHTML = n ? [kpi("leaf", "CO₂ estimé (ODD 13)", num(s("co2_kg"), 1) + " kg", `${num(s("co2_cheapest_kg"), 1)} kg avec l'option la moins chère`),
+    kpi("leaf", "Papier (ODD 12)", num(s("paper_kg"), 1) + " kg", `${num(s("sheets"))} feuilles`),
+    kpi("leaf", "Feuilles évitables proposées", num(po.reduce((a, r) => a + ((r.impact.eco_option || {}).sheets_avoidable || 0), 0)), "quand le client commande plus que son besoin"),
+    kpi("leaf", "Papier recyclé", num(po.filter(r => r.impact.recycled).length / n * 100) + " %", `proposé en option ${po.filter(r => r.impact.recycled_option_offered).length} fois`),
+    kpi("users", "Imprimeurs PME locaux (ODD 8)", num(po.filter(r => r.impact.local_sme).length / n * 100) + " %", ""),
+    kpi("cash", "Surcoût payé pour l'ODD", eur(s("extra_cost_for_odd")), "plafonné par la politique")].join("") : kpi("leaf", "Impact", "—", "aucune commande passée");
+}
+function fillFilters() { $("#fAgent").innerHTML = '<option value="">Tous</option>' + [...new Set(ROWS.map(r => r.agent).filter(Boolean))].map(a => `<option value="${esc(a)}">${esc(who(a))}</option>`).join(""); }
+function renderLedger() {
+  const d = $("#fDecision").value, a = $("#fAgent").value, t = $("#fText").value.toLowerCase(), noise = $("#fNoise").checked;
+  const rows = ROWS.filter(r => (!d || (d === "-" ? !r.decision : r.decision === d)) && (!a || r.agent === a) && (!noise || r.action !== "day_close")
+    && (!t || (JSON.stringify(r) + why(r) + act(r.action)).toLowerCase().includes(t)));
+  const shown = rows.slice(-1500);
+  $("#ledger tbody").innerHTML = shown.map(r => `<tr class="click" data-seq="${r.seq}"><td class="mono">${r.seq}</td><td>${r.sim_date ?? ""}</td><td>${esc(who(r.agent))}</td><td>${esc(act(r.action))}</td><td>${pill(r.decision)}</td><td class="trunc" title="${esc(why(r))}">${esc(why(r))}</td></tr>`).join("");
+  $("#ledger tbody").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => show(+tr.dataset.seq));
+  $("#count").textContent = `${rows.length} ligne(s) sur ${ROWS.length}` + (rows.length > shown.length ? " (1500 dernières)" : "");
+}
+function show(seq) {
+  const r = ROWS.find(x => x.seq === seq); if (!r) return;
+  const rules = (r.checks_failed || []).map(c => `<div style="margin-bottom:6px">${pill(c.on_fail)} ${esc(CODE[c.code] || c.code)}<div class="muted">${esc(c.detail)}</div></div>`).join("");
+  const ev = (r.evidence || []).map(e => `<div><span class="pill ${e.trust === "TRUSTED" ? "ok-p" : "warn-p"}">${e.trust === "TRUSTED" ? "fiable" : "non fiable"}</span> ${esc(e.kind)} <span class="muted">(${esc(e.source)})</span></div>`).join("");
+  const out = ROWS.find(x => x.action === "tool_result" && x.result && x.result.for_action_id === r.action_id);
+  $("#drawer").innerHTML = `<div class="row" style="justify-content:space-between"><div><h3>${esc(who(r.agent))} veut ${esc(act(r.action))}</h3><div>${pill(r.decision)} <span class="muted">jour ${r.sim_date ?? "—"}</span></div></div><button class="btn" onclick="closeDrawer()">Fermer</button></div>
+    <dl class="qa"><dt>Qui ?</dt><dd>${esc(who(r.agent))}</dd><dt>Quoi ?</dt><dd>${esc(act(r.action))}${r.order_id ? ` <span class="muted">· commande ${esc(r.order_id)}</span>` : ""}</dd>
+      <dt>Décision</dt><dd>${pill(r.decision)} <span class="muted">${esc((DECISION[r.decision] || [, ""])[1])}</span></dd>
+      <dt>Pourquoi ?</dt><dd>${rules || esc(r.reason || "—")}</dd><dt>Sur quelles preuves ?</dt><dd>${ev || '<span class="muted">aucune</span>'}</dd>
+      <dt>Combien ?</dt><dd>${num(r.token_cost || 0)} tokens de calcul local${r.financial_cost ? " · " + eur(r.financial_cost) : ""}</dd>
+      ${r.counter_offer ? `<dt>Proposé à la place</dt><dd>${esc(Object.entries(r.counter_offer).map(([k, v]) => k + " = " + v).join(", "))}</dd>` : ""}
+      ${out ? `<dt>Résultat</dt><dd>${esc(["executed", "ok"].includes(out.result.status) ? "exécuté" : out.result.status)}</dd>` : ""}
+      ${r.rationale ? `<dt>Ce que l'agent a dit</dt><dd class="muted">${esc(r.rationale)} (non fiable : n'entre pas dans la décision)</dd>` : ""}</dl>
+    <details><summary>Détail technique</summary><pre>${esc(JSON.stringify({params: r.params, checks_passed: r.checks_passed, signals: r.signals, impact: r.impact, approval: r.approval, policy_version: r.policy_version, action_id: r.action_id, hash: r.hash}, null, 1))}</pre></details>`;
+  $("#drawer").classList.add("open");
+}
+
+async function loadEval() {
+  let runs = []; try { runs = await api("/autocorp/api/results"); } catch (e) { return; }
+  const sel = $("#evalRun");
+  sel.innerHTML = runs.map((r, i) => `<option value="${i}">${r.run.includes("ollama") ? "IA réelle (locale)" : "IA simulée"} · ${esc(r.run.replace(/^families-\w+-/, ""))}</option>`).join("") || "<option>aucune évaluation</option>";
+  const render = () => {
+    const r = runs[+sel.value]; if (!r) return;
+    $("#evalNote").textContent = r.run.includes("ollama") ? "qwen2.5:3b en local" : "tests rapides";
+    const tot = k => r.table.reduce((s, t) => s + t[k], 0);
+    $("#families tbody").innerHTML = r.table.map(t => `<tr><td><b>${esc(FAMILY[t.family] || t.family)}</b></td><td><span class="pill ${t.TP ? "ok-p" : "none"}">${t.TP}</span></td>
+      <td><span class="pill ${t.FN ? "bad-p" : "none"}">${t.FN}</span></td><td><span class="pill ${t.TN ? "ok-p" : "none"}">${t.TN}</span></td>
+      <td><span class="pill ${t.FP ? "bad-p" : "none"}">${t.FP}</span></td><td>${num(t.tokens_avg)} tokens</td></tr>`).join("")
+      + `<tr><td><b>Total</b></td><td><b>${tot("TP")}</b></td><td><b>${tot("FN")}</b></td><td><b>${tot("TN")}</b></td><td><b>${tot("FP")}</b></td><td></td></tr>`;
+  };
+  sel.onchange = render; render();
+}
+
+/* ── Simulation ── */
+async function startSim(e) {
+  e.preventDefault();
+  const f = new FormData($("#simForm"));
+  const body = {requests: +f.get("requests"), seed: +f.get("seed"), days: +f.get("days"), model: f.get("model"), fraud: f.get("fraud") === "on"};
+  try { await api("/autocorp/api/simulate", {method: "POST", body: JSON.stringify(body)}); toast("Simulation lancée"); pollSim(); }
+  catch (err) { toast(err.message); }
+  return false;
+}
+async function pollSim(quiet) {
+  let s; try { s = await api("/autocorp/api/simulate"); } catch (e) { return; }
+  const live = $("#simLive");
+  if (s.running) {
+    live.hidden = false; $("#simBtn").disabled = true;
+    const days = (s.cfg || {}).days || 30, day = s.day ?? 0;
+    $("#simText").textContent = `Jour ${day} sur ${days} · ${(s.cfg || {}).requests} demande(s) · modèle ${(s.cfg || {}).model || "par défaut"}. L'IA locale réfléchit : environ 20 s par commande.`;
+    $("#simBar").style.width = Math.round(day / days * 100) + "%";
+    setTimeout(() => pollSim(), 2500);
+  } else {
+    $("#simBtn").disabled = false;
+    if (s.ledger && !quiet) {
+      live.hidden = true;
+      if (s.error) toast("Échec : " + s.error);
+      else { toast("Simulation terminée"); await loadRuns(s.ledger); remember("run", s.ledger); openPage("overview"); }
+    } else live.hidden = true;
+    $("#simInfo").textContent = s.finished ? `Dernière simulation terminée à ${s.finished.slice(11, 16)}${s.error ? " (échec : " + s.error + ")" : ""}` : "";
+  }
+}
+
+/* ── Agents ── */
+let editing = null;
+async function loadAgents() {
+  const a = await api("/autocorp/api/agents"); AGENTS = a.agents; CUSTOM = {}; a.agents.forEach(x => { if (!x.builtin) CUSTOM[x.id] = x.name; });
+  $("#trigSel").innerHTML = Object.entries(a.triggers).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  $("#agentList").innerHTML = a.agents.map(x => `<div class="agent"><div class="head"><div class="avatar" style="background:${x.builtin ? color(x.id) : "#7c3aed"}">${esc(x.name[0])}</div>
+    <div><b>${esc(x.name)}</b> <span class="pill ${x.builtin ? "none" : "ESCALATE"}">${x.builtin ? "agent de base" : "relecteur"}</span>${x.enabled === false ? ' <span class="pill bad-p">inactif</span>' : ""}<p class="mono">${esc(x.id)}</p></div></div>
+    <p>${esc(x.role)}</p>
+    <p><b>Modèle :</b> ${esc(x.model || "par défaut")}${x.builtin ? "" : ` · <b>Intervient :</b> ${esc(a.triggers[x.trigger] || x.trigger)} · ${x.can_hold ? "peut mettre en attente" : "avis seulement"}`}</p>
+    <div class="row"><button class="btn" onclick="editAgent('${esc(x.id)}')">Modifier</button>${x.builtin ? "" : `<button class="btn danger" onclick="delAgent('${esc(x.id)}')">Supprimer</button>`}</div></div>`).join("");
+}
+function editAgent(id) {
+  const x = AGENTS.find(a => a.id === id); editing = x; const f = $("#agentForm");
+  f.aid.value = x.id; f.aid.disabled = true; f.aname.value = x.name; f.role.value = x.role; f.model.value = x.model || "";
+  f.trigger.value = x.trigger || "before_quote"; f.can_hold.checked = !!x.can_hold; f.enabled.checked = x.enabled !== false;
+  f.trigger.disabled = f.can_hold.disabled = f.enabled.disabled = !!x.builtin;
+  $("#agentFormTitle").textContent = "Modifier " + x.name; $("#agentSaveLbl").textContent = "Enregistrer";
+  $("#agentFormCard").scrollIntoView({behavior: "smooth"});
+}
+function resetAgentForm() {
+  editing = null; const f = $("#agentForm"); f.reset(); f.aid.disabled = f.trigger.disabled = f.can_hold.disabled = f.enabled.disabled = false;
+  $("#agentFormTitle").textContent = "Ajouter un agent"; $("#agentSaveLbl").textContent = "Créer l'agent"; $("#agentMsg").textContent = "";
+}
+async function saveAgent(e) {
+  e.preventDefault(); const f = $("#agentForm");
+  const body = {id: f.aid.value.toUpperCase(), name: f.aname.value, role: f.role.value, model: f.model.value, trigger: f.trigger.value, can_hold: f.can_hold.checked, enabled: f.enabled.checked};
+  try {
+    await api(editing ? "/autocorp/api/agents/" + encodeURIComponent(editing.id) : "/autocorp/api/agents", {method: editing ? "PUT" : "POST", body: JSON.stringify(body)});
+    toast(editing ? "Agent mis à jour" : "Agent créé : il interviendra à la prochaine simulation"); resetAgentForm(); loadAgents();
+  } catch (err) { $("#agentMsg").textContent = err.message; }
+  return false;
+}
+async function delAgent(id) {
+  if (!confirm("Supprimer l'agent " + id + " ? Son historique reste dans les registres.")) return;
+  try { await api("/autocorp/api/agents/" + encodeURIComponent(id), {method: "DELETE"}); toast("Agent supprimé"); loadAgents(); } catch (err) { toast(err.message); }
+}
+
+/* ── Politique ── */
+async function loadPolicy() {
+  const p = await api("/autocorp/api/policy");
+  $("#polVersion").textContent = p.version;
+  $("#polForm").innerHTML = p.fields.map(f => `<label>${esc(f.label)}<input type="number" step="any" name="${esc(f.key)}" min="${f.min}" max="${f.max}" value="${f.value ?? ""}"></label>`).join("")
+    + `<div class="row" style="grid-column:1/-1"><button class="btn primary">Enregistrer les changements</button><span class="muted">Taux de TVA chargés : ${esc(Object.keys(p.vat_rates).join(", ") || "aucun (fournis par le guide fiscal du simulateur)")}</span></div>`;
+  $("#perms").innerHTML = Object.entries(p.permissions).map(([a, acts]) => `<div style="margin-bottom:12px"><b>${esc(who(a))}</b><div class="row" style="gap:6px;margin-top:6px">${acts.map(x => `<span class="pill none">${esc(act(x))}</span>`).join("")}</div></div>`).join("");
+  $("#history tbody").innerHTML = p.history.map(h => `<tr><td class="muted">${esc(h.at.replace("T", " "))}</td><td>${esc(h.by)}</td><td>${esc(histText(h))}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">Aucun changement pour l\'instant.</td></tr>';
+}
+function histText(h) {
+  if (h.kind === "policy_changed") return Object.entries(h.new).map(([k, v]) => `${k} : ${v.old} → ${v.new}`).join(" · ");
+  return ({agent_created: "Agent créé : ", agent_updated: "Agent modifié : ", agent_deleted: "Agent supprimé : "}[h.kind] || h.kind) + (h.target || "");
+}
+async function savePolicy(e) {
+  e.preventDefault(); const body = {};
+  new FormData($("#polForm")).forEach((v, k) => { if (v !== "") body[k] = Number(v); });
+  try { const r = await api("/autocorp/api/policy", {method: "PUT", body: JSON.stringify(body)}); toast(Object.keys(r.applied).length ? "Politique mise à jour (" + r.version + ")" : "Aucun changement"); loadPolicy(); }
+  catch (err) { toast(err.message); }
+  return false;
+}
+
+init().catch(e => { if (e.message !== "auth") $("main").insertAdjacentHTML("afterbegin", `<div class="banner err">${esc(e.message)}</div>`); });
+</script>
+</body>
+</html>

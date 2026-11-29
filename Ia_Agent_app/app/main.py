@@ -100,6 +100,10 @@ app.include_router(api_router, prefix="/api", tags=["api"])
 app.include_router(admin_router)
 app.include_router(web_router)
 
+# AUTOCORP : tableau de bord de relecture des registres (lecture seule, admin)
+from app.autocorp.web import router as autocorp_router
+app.include_router(autocorp_router)
+
 @app.on_event("startup")
 async def log_routes():
     all_routes = [f"{list(r.methods)} {r.path}" for r in app.routes if hasattr(r, 'methods')]

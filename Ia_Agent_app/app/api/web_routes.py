@@ -55,7 +55,7 @@ async def home(request: Request):
         return RedirectResponse(url="/login", status_code=status.HTTP_302_FOUND)
     
     if user.get("is_admin", False):
-        return RedirectResponse(url="/admin", status_code=status.HTTP_302_FOUND)
+        return RedirectResponse(url="/autocorp", status_code=status.HTTP_302_FOUND)
     
     return RedirectResponse(url="/chat", status_code=status.HTTP_302_FOUND)
 
@@ -161,7 +161,7 @@ async def login_page(request: Request):
     user = await get_current_user_or_none(request)
     if user:
         if user.get("is_admin", False):
-            return RedirectResponse(url="/admin", status_code=status.HTTP_302_FOUND)
+            return RedirectResponse(url="/autocorp", status_code=status.HTTP_302_FOUND)
         return RedirectResponse(url="/chat", status_code=status.HTTP_302_FOUND)
     
     try:
@@ -270,7 +270,7 @@ async def register_page(request: Request):
     user = await get_current_user_or_none(request)
     if user:
         if user.get("is_admin", False):
-            return RedirectResponse(url="/admin", status_code=status.HTTP_302_FOUND)
+            return RedirectResponse(url="/autocorp", status_code=status.HTTP_302_FOUND)
         return RedirectResponse(url="/chat", status_code=status.HTTP_302_FOUND)
     
     return templates.TemplateResponse(
