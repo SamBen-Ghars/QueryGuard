@@ -19,6 +19,7 @@ permissions:
     - reply_client
     - confirm_acceptance
     - send_quote_real
+    - issue_invoice_real
     - search_suppliers
     - reserve_capacity
     - draft_quote
@@ -106,7 +107,7 @@ acceptance:
 live:
   auto_send_kinds: [questions, acknowledgment, confirm_request]   # n'engagent ni prix ni date
   approval_kinds: [quote, outreach, other]                        # validation humaine obligatoire
-  max_auto_replies_per_contact_per_day: 3                         # anti ping-pong avec un robot
+  max_auto_replies_per_contact_per_day: 5                         # anti ping-pong avec un robot
   opt_out_patterns:
     - "\\bstop\\b"
     - "d[ée]sabonn|d[ée]sinscri|unsubscribe"

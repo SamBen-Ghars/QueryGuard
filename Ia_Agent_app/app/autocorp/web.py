@@ -259,7 +259,7 @@ async def mail_overview(user: Dict = Depends(require_admin)) -> Dict[str, Any]:
         db.init_schema()
         counts = db.q("SELECT direction, status, count(*) AS n FROM §.messages GROUP BY 1, 2")
         msgs = db.q("""SELECT id, direction, status, from_addr, to_addr, subject, body, kind, decision, reason,
-                       attempts, error, created_at, sent_at, received_at, approved_by
+                       attempts, error, created_at, sent_at, received_at, approved_by, attachments
                        FROM §.messages ORDER BY id DESC LIMIT 200""")
         net = db.get_setting("network", {}) or {}
         db_ok, db_err = True, None
@@ -381,6 +381,37 @@ async def pricing_get(user: Dict = Depends(require_admin)):
             "target_margin_pct": Policy.load().get("pricing.target_margin_pct"),
             "min_margin_pct": Policy.load().get("pricing.min_margin_pct"),
             "max_discount_pct": Policy.load().get("pricing.max_discount_pct")}
+
+
+@router.get("/autocorp/api/company")
+async def company_get(user: Dict = Depends(require_admin)):
+    from app.autocorp import documents
+    db.init_schema()
+    p = documents.get_profile()
+    return {"profile": p, "fields": documents.PROFILE_FIELDS, "missing": documents.missing_profile(p)}
+
+
+@router.put("/autocorp/api/company")
+async def company_put(body: Dict[str, Any] = Body(...), user: Dict = Depends(require_admin)):
+    from app.autocorp import documents
+    db.init_schema()
+    try:
+        p = documents.save_profile(body)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    registry._log("company_profile_changed", _who(user), p.get("name"), None, {"fields": sorted(k for k, v in p.items() if v)})
+    return {"profile": p, "missing": documents.missing_profile(p)}
+
+
+@router.get("/autocorp/api/documents/{name}")
+async def document_file(name: str, user: Dict = Depends(require_admin)):
+    """Télécharge un devis ou une facture PDF généré (dossier runs/documents uniquement)."""
+    from app.autocorp import documents
+    base = documents.DOCS.resolve()
+    p = (base / name).resolve()
+    if p.parent != base or p.suffix.lower() != ".pdf" or not p.is_file():
+        raise HTTPException(status_code=404, detail="document introuvable")
+    return FileResponse(p, media_type="application/pdf", filename=p.name)
 
 
 @router.post("/autocorp/api/pricing/example")

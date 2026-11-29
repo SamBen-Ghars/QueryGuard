@@ -1,0 +1,76 @@
+# 04 — État actuel (29/11/2026, ~04h30)
+
+## Git
+
+- Dépôt : `https://github.com/SamBen-Ghars/QueryGuard.git` (remote `origin`). **Rien n'a été poussé** depuis le début.
+- Branche de travail : **`autocorp`** (créée depuis `main`).
+
+| Commit | Contenu |
+|---|---|
+| `2faea7c` (main) | Correction de la bannière Ollama de QueryGuard |
+| `7fe7ba2` | Étape 2 : politique, étiquettes de confiance, registre chaîné, ActionGuard |
+| `a5dd5cb` | Étape 3 : 3 agents Ollama, orchestrateur, interface simulateur, faux environnement |
+| `da4e39b` | Étape 4 : impact ODD |
+| `90a6d0c` | Étapes 5-6 : banc des 9 familles, console, agents configurables |
+| `337f9bf` | Accord client : référence du devis + aucune condition |
+| `ff430f5` | Mode réel : boîte mail, base PostgreSQL, tarifs en dinars, devis |
+
+| *(dernier)* | Devis/factures PDF, corrections du mode réel (détail ci-dessous) et ce dossier de reprise |
+
+### Contenu du dernier commit (commité le 29/11/2026 avec ce dossier ; vérifier avec `git log`)
+
+Modifiés : `db.py` (colonne `attachments`), `gateway.py` (`issue_invoice_real`, timbre fiscal, 3 décimales),
+`live.py` (devis auto, changement de quantité, modèles de texte en code, extraction en code, quota,
+facture à l'accord, envoi direct aux adresses de test), `mail_real.py` (filtre no-reply, pièces jointes PDF),
+`policy.yaml` (TND, quota 5, permissions), `registry.py` (quota modifiable), `web.py` (réponse automatique au
+démarrage, profil entreprise, téléchargement PDF, prix d'exemple), `autocorp.html`, tests.
+Nouveaux : **`documents.py`** (PDF), **`tests/test_documents.py`**, ce dossier `docs/handoff/`.
+Le dossier `../Claude outputs/` (hors projet) n'est volontairement pas versionné.
+
+## Tests
+
+**180 tests passent** (`python -m pytest -p no:cacheprovider`, ~15 s) — vérifié juste avant la rédaction.
+
+## Serveur
+
+Lancé dans WSL sur `127.0.0.1:8000`, réponse automatique **active** (relève toutes les 30 s).
+Compte admin de la console : `[compte admin de la console]` (mot de passe connu de l'équipe uniquement).
+
+## Base de données (schéma `printflow`, base `broski`)
+
+### Réglages (`printflow.settings`)
+| Clé | Valeur |
+|---|---|
+| `mail_config` | boîte **`[boîte Gmail de l’entreprise]`**, SMTP smtp.gmail.com:465, IMAP imap.gmail.com:993, expéditeur « PRINTFLOW », **mot de passe chiffré présent**, destinataires autorisés (tests) : `[adresse de test de l’équipe]` |
+| `live_worker` | `{"on": true, "interval": 30}` |
+| `imap_last_uid` | 472 |
+| `price_grid` | **TND**, TVA **19 %**, timbre **1 DT**, personnalisation **30 DT**, livraison **8 DT**, validité **15 j**, `auto_send_quotes = false`, `is_example = false` (prix d'exemple **conservés comme vrais tarifs** à la demande de l'équipe) |
+| `company_profile` | **non renseigné** (factures affichent « Matricule fiscal : à compléter ») |
+| `invoice_seq` | absent → la première facture réelle sera **F-2026-0001** |
+
+Grille de prix d'achat (DT/carte HT, paliers 1 / 50 / 100 / 250 / 500) :
+PVC blanc 12 / 9 / 7,5 / 6 / 5 (5 j) · Métal argent 45 / 38 / 33 / 28 / 24 (10 j) · Or 55 / 47 / 41 / 35 / 30 ·
+Noir mat 48 / 40 / 35 / 30 / 26 · Bleu 50 / 42 / 37 / 32 / 28. **Ce sont des ordres de grandeur, pas des tarifs vérifiés.**
+
+### Contacts
+1. `[adresse de test de l’équipe]` (manuel) — le client de test (membre de l'équipe)
+2. `drive-shares-dm-noreply@google.com` (opposé) · 3. `[adresse d’un tiers retirée]` (e-mail transféré, pas un client) ·
+4. `no-reply@accounts.google.com` — les 2 et 4 sont des robots arrivés avant le filtre no-reply.
+
+### Commande en cours (n° 4, contact 1)
+Statut **QUOTED** : 4 × Carte NFC PVC blanc, pour le 28/08/2027, logo SMG reçu.
+Dernier devis **Q-4-2** : 132,308 DT HT, TVA 25,139, timbre 1,000, **158,447 DT TTC**, envoyé à 04h07
+(sans PDF : envoyé avant l'ajout des PDF). **Prochaine action attendue du client** : « Bon pour accord Q-4-2 »
+→ le système doit émettre la facture **F-2026-0001** en PDF et l'envoyer automatiquement.
+Commandes 1-3 : dossiers vides créés pour des robots (sans effet).
+
+### Messages
+Entrants traités : 8. Sortants : prospection 1, questions 4, accusé 1, devis 2 (envoyés) ; 3 refusés
+(réponse à une alerte Google, réponse #13 redemandant la date, réponse #18 qui inventait une finition métal).
+
+## Registres et évaluations (`app/autocorp/runs/`)
+
+`live-ledger.jsonl` (mode réel) · `sim-*.jsonl` (simulations lancées depuis la console) ·
+`families-ollama-20261129-014849/` (évaluation complète 9 familles, qwen2.5:3b) · `families-scripted-*` ·
+`step3-*`, `step4-*` (exécutions des étapes) · `demo-scripted-step6.jsonl` · `outbox/` (brouillons de prospection) ·
+`board-changes.jsonl` (historique du conseil) · `documents/` (PDF générés, vide pour l'instant).

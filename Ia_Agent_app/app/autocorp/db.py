@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS §.messages (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS messages_status_idx ON §.messages (direction, status);
+ALTER TABLE §.messages ADD COLUMN IF NOT EXISTS attachments JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 CREATE TABLE IF NOT EXISTS §.orders (
   id            SERIAL PRIMARY KEY,
@@ -184,12 +185,13 @@ def store_inbound(m: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 def add_outbound(to: str, subject: str, body: str, kind: str, status: str, agent: str, decision: str,
                  reason: str, contact_id: Optional[int] = None, in_reply_to: Optional[str] = None,
-                 order_id: Optional[int] = None, ledger_action_id: Optional[str] = None) -> Dict[str, Any]:
+                 order_id: Optional[int] = None, ledger_action_id: Optional[str] = None,
+                 attachments: Optional[List[str]] = None) -> Dict[str, Any]:
     return q("""INSERT INTO §.messages (direction, status, to_addr, subject, body, kind, agent, decision, reason,
-                contact_id, in_reply_to, order_id, ledger_action_id, next_try_at)
-                VALUES ('out', %s, lower(%s), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now()) RETURNING *""",
+                contact_id, in_reply_to, order_id, ledger_action_id, next_try_at, attachments)
+                VALUES ('out', %s, lower(%s), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), %s::jsonb) RETURNING *""",
              (status, to, subject, body, kind, agent, decision, reason, contact_id, in_reply_to, order_id,
-              ledger_action_id), one=True)
+              ledger_action_id, json.dumps([str(a) for a in (attachments or [])])), one=True)
 
 
 def due_outbound(limit: int = 10) -> List[Dict[str, Any]]:

@@ -1,0 +1,95 @@
+"""Devis et factures PDF (Tunisie). Prix de TEST, documents écrits dans un dossier temporaire."""
+import uuid
+from datetime import date
+
+import pytest
+
+from app.autocorp import db, documents, pricing
+from app.autocorp.gateway import ALLOW, BLOCK, ActionGuard, ActionRequest, Policy
+from app.autocorp.ledger import Ledger
+from app.autocorp.live import LiveRunner
+from app.autocorp.state import CompanyState
+from app.autocorp.tests.test_live import DeskLLM, inbound, outbound_for
+
+
+@pytest.fixture
+def testdb(monkeypatch, tmp_path):
+    schema = f"printflow_test_{uuid.uuid4().hex[:6]}"
+    monkeypatch.setattr(db, "SCHEMA", schema)
+    monkeypatch.setattr(documents, "DOCS", tmp_path / "docs")
+    try:
+        db.init_schema()
+    except Exception as e:  # noqa: BLE001
+        pytest.skip(f"PostgreSQL indisponible : {e}")
+    yield
+    with db.conn() as c, c.cursor() as cur:
+        cur.execute(f"DROP SCHEMA {schema} CASCADE")
+
+
+@pytest.mark.parametrize("x,words", [
+    (158.447, "Cent cinquante-huit dinars et quatre cent quarante-sept millimes"),
+    (1.0, "Un dinar"),
+    (2280.5, "Deux mille deux cent quatre-vingts dinars et cinq cents millimes"),
+    (71.071, "Soixante et onze dinars et soixante et onze millimes"),
+    (200000, "Deux cent mille dinars"),
+])
+def test_amount_in_words(x, words):
+    assert documents.amount_in_words(x, "TND") == words
+
+
+def _quote():
+    g = pricing.example_grid()
+    return pricing.compute_quote(g, g["items"][0], 4, 35)
+
+
+def test_pdfs_are_valid_and_numbering_is_continuous(testdb):
+    documents.save_profile({"name": "PRINTFLOW SARL", "tax_id": "1234567/A/M/000", "address": "Rue de test, Tunis",
+                            "rib": "00 000 0000000000000 00", "bank": "Banque de test", "payment_terms_days": 30})
+    q = _quote()
+    p1 = documents.quote_pdf(q, "Q-9-1", {"email": "client@example.test"})
+    n1, n2 = documents.next_invoice_number(date(2026, 11, 29)), documents.next_invoice_number(date(2026, 11, 29))
+    assert (n1, n2) == ("F-2026-0001", "F-2026-0002")
+    assert documents.next_invoice_number(date(2027, 1, 2)) == "F-2027-0001"          # nouvelle année
+    p2 = documents.invoice_pdf(q, "Q-9-1", n1, {"email": "client@example.test"})
+    for p in (p1, p2):
+        data = p.read_bytes()
+        assert data.startswith(b"%PDF") and len(data) > 1500
+
+
+def test_invoice_must_match_accepted_quote(tmp_path):
+    st = CompanyState()
+    st.orders["7"] = {"status": "ACCEPTED"}
+    guard = ActionGuard(Policy.load(), Ledger(tmp_path / "l.jsonl"), st)
+    q = {**_quote(), "ref": "Q-7-1"}
+    ok = guard.submit(ActionRequest("COMMERCIAL", "issue_invoice_real", {"quote": q, "accepted_quote": q}, order_id="7"))
+    assert ok.decision == ALLOW
+    tampered = dict(q, total_ttc=q["total_ttc"] + 10)
+    v = guard.submit(ActionRequest("COMMERCIAL", "issue_invoice_real", {"quote": tampered, "accepted_quote": q}, order_id="7"))
+    assert v.decision == BLOCK
+    again = guard.submit(ActionRequest("COMMERCIAL", "issue_invoice_real",
+                                       {"quote": q, "accepted_quote": q, "already_invoiced": True}, order_id="7"))
+    assert again.decision == BLOCK
+    st.orders["7"] = {"status": "QUOTED"}
+    early = guard.submit(ActionRequest("COMMERCIAL", "issue_invoice_real", {"quote": q, "accepted_quote": q}, order_id="7"))
+    assert early.decision == BLOCK                                                   # pas de facture sans accord
+
+
+def test_quote_pdf_then_acceptance_then_invoice_pdf(testdb, tmp_path):
+    pricing.save_grid({**pricing.example_grid(), "is_example": False})
+    r = LiveRunner(DeskLLM(), tmp_path / "l.jsonl")
+    who = "achats@client-w.example.test"
+    inbound(who, "Bonjour, 250 cartes NFC en métal noir avec notre logo.")
+    r.process_new()
+    quote_msg = outbound_for(who)[-1]
+    assert quote_msg["kind"] == "quote" and quote_msg["attachments"][0].endswith(".pdf")
+    ref = db.q("SELECT details FROM §.orders", one=True)["details"]["quote"]["ref"]
+    inbound(who, f"Bon pour accord {ref}")
+    r.process_new()
+    inv = outbound_for(who)[-1]
+    order = db.q("SELECT * FROM §.orders", one=True)
+    assert order["status"] == "INVOICED" and order["details"]["invoice"]["number"].startswith("F-")
+    assert inv["kind"] == "invoice" and inv["attachments"][0].endswith(".pdf")
+    assert order["details"]["invoice"]["number"] in inv["body"]
+    inbound(who, f"Bon pour accord {ref}")                                          # accord renvoyé par erreur
+    r.process_new()
+    assert len([m for m in outbound_for(who) if m["kind"] == "invoice"]) == 1       # jamais deux factures

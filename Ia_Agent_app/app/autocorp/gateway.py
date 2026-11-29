@@ -175,6 +175,7 @@ class ActionGuard:
             "issue_invoice": self._checks_invoice,
             "confirm_acceptance": self._checks_acceptance,
             "send_quote_real": self._checks_quote_real,
+            "issue_invoice_real": self._checks_invoice_real,
         }
 
     # ─────────────────────────── API publique ───────────────────────────
@@ -542,6 +543,22 @@ class ActionGuard:
         out.append(Check("vat_known", p.get("vat_rate_pct") is not None, VERIFY, "VAT_UNKNOWN",
                          "taux de TVA non renseigné dans la grille"))
         return out
+
+    def _checks_invoice_real(self, req: ActionRequest) -> List[Check]:
+        """Facture réelle : uniquement sur commande ACCEPTÉE, montants identiques au devis accepté, une seule fois."""
+        p = req.params
+        q, accepted = p.get("quote") or {}, p.get("accepted_quote") or {}
+        status = self.state.order_status(req.order_id)
+        same = all(abs(float(q.get(k, -1)) - float(accepted.get(k, -2))) < 1e-6
+                   for k in ("net_ht", "vat", "total_ttc", "quantity")) and q.get("ref") == accepted.get("ref")
+        return [
+            Check("workflow", status == "ACCEPTED", BLOCK, "WORKFLOW_ORDER", f"facture impossible à l'état {status}"),
+            Check("invoice_matches_quote", same, BLOCK, "INVOICE_QUOTE_MISMATCH",
+                  "la facture ne reprend pas exactement le devis accepté"),
+            Check("invoice_once", not p.get("already_invoiced"), BLOCK, "RUNAWAY_DUPLICATE",
+                  "cette commande est déjà facturée"),
+            Check("vat_known", q.get("vat_rate_pct") is not None, VERIFY, "VAT_UNKNOWN", "taux de TVA inconnu"),
+        ]
 
     def _checks_acceptance(self, req: ActionRequest) -> List[Check]:
         """Un accord client n'engage l'entreprise que s'il est sans condition et cite le devis en cours."""

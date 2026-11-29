@@ -17,10 +17,11 @@ import argparse
 import json
 import re
 import time
+from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from app.autocorp import db, mail_real, pricing
+from app.autocorp import db, documents, mail_config, mail_real, pricing
 from app.autocorp.agents.base import Agent, require
 from app.autocorp.gateway import ALLOW, ActionGuard, ActionRequest, Policy
 from app.autocorp.ledger import Ledger
@@ -134,9 +135,26 @@ class LiveRunner:
         details = order["details"] or {}
         subject = m["subject"] if (m["subject"] or "").lower().startswith("re:") else f"Re: {m['subject'] or 'votre demande'}"
         quote = details.get("quote")
+        grid = pricing.get_grid()
+        items = pricing.match_item(grid, details.get("finish"))
 
         # 3a. Réponse à un devis en cours : accord vérifié en code, ou demande de remise.
         if quote and order["status"] == "QUOTED":
+            # Le client change la quantité ou la finition : nouveau devis, calculé en code.
+            new_qty = details.get("quantity")
+            new_item = items[0] if len(items) == 1 else None
+            qty_changed = bool(new_qty) and int(new_qty) != int(quote["quantity"])
+            item_changed = new_item is not None and new_item["key"] != quote["item_key"]
+            if (qty_changed or item_changed) and info["intent"] != "refusal":
+                item = new_item or next((i for i in grid["items"] if i["key"] == quote["item_key"]), None)
+                if item and not pricing.missing_prices(grid) and pricing.unit_cost(item, int(new_qty)) is not None:
+                    what = []
+                    if qty_changed:
+                        what.append(f"quantité {quote['quantity']} → {new_qty}")
+                    if item_changed:
+                        what.append(f"finition → {item['label']}")
+                    return self._quote(m, contact, order, item, float(quote.get("discount_pct") or 0), ev, llm_ev,
+                                       tokens, subject, grid, note="modification du client : " + ", ".join(what))
             pct = re.search(r"(\d+(?:[.,]\d+)?)\s*%", body)
             if pct and info["intent"] != "refusal":
                 return self._requote(m, contact, order, float(pct.group(1).replace(",", ".")), ev, llm_ev, tokens, subject)
@@ -152,8 +170,6 @@ class LiveRunner:
                 db.q("UPDATE §.orders SET status = 'CANCELLED', updated_at = now() WHERE id = %s", (order["id"],))
 
         # 3b. Dossier assez complet et tarifs connus : devis calculé en code.
-        grid = pricing.get_grid()
-        items = pricing.match_item(grid, details.get("finish"))
         if (info["intent"] in ("new_request", "question") and details.get("quantity") and len(items) == 1
                 and not pricing.missing_prices(grid) and pricing.unit_cost(items[0], int(details["quantity"])) is not None
                 and order["status"] in ("REQUESTED", "QUALIFIED")):
@@ -168,12 +184,17 @@ class LiveRunner:
             kind, text = "other", None
         elif info["intent"] == "acceptance":
             kind, text = "other", None          # un accord réel passe par un devis validé par un humain
+        elif missing:
+            # Questions : texte écrit EN CODE depuis le dossier (l'IA ne peut rien y inventer).
+            kind, text = "questions", self._questions_text(missing, details)
+        elif info["intent"] == "new_request":
+            kind, text = "acknowledgment", self._ack_text(details)
         else:
-            text, t2, err2 = self.desk.draft(info, missing, [ev, llm_ev])
+            # Question libre : l'IA rédige à partir du dossier, un humain relit avant l'envoi.
+            text, t2, err2 = self.desk.draft({**info, "summary": f"{info.get('summary', '')} — dossier : "
+                                              f"{self._dossier_line(details)}"}, [], [ev, llm_ev])
             tokens += t2
-            kind = "questions" if missing else "acknowledgment"
-            if not text:
-                kind = "other"
+            kind = "other"
 
         body_out = text or f"[À rédiger par un humain] {info.get('summary', '')}"
         v = self.guard.submit(ActionRequest("COMMERCIAL", "reply_client",
@@ -192,12 +213,24 @@ class LiveRunner:
         return {"id": m["id"], "result": status, "kind": kind, "decision": v.decision}
 
     # ── devis et accord (mode réel) ──
-    def _send(self, m, contact, order, subject, body, kind, decision, reason, action_id, auto: bool) -> str:
+    def _send(self, m, contact, order, subject, body, kind, decision, reason, action_id, auto: bool,
+              attachments: Optional[List[str]] = None) -> str:
         status = "queued" if auto else "pending_approval"
         db.add_outbound(m["from_addr"], subject, body, kind, status, "COMMERCIAL", decision, reason,
                         contact_id=contact["id"], in_reply_to=m["message_id"], order_id=order["id"],
-                        ledger_action_id=action_id)
+                        ledger_action_id=action_id, attachments=attachments)
         return status
+
+    @staticmethod
+    def _direct(m, grid) -> bool:
+        """Envoi direct : vos adresses de TEST (liste autorisée) toujours ; un vrai client seulement si
+        « envoyer sans validation » est coché ET que les prix ne sont pas des exemples."""
+        return (m["from_addr"].lower() in mail_config.allowed_recipients()
+                or (bool(grid.get("auto_send_quotes")) and not grid.get("is_example")))
+
+    @staticmethod
+    def _client(contact) -> Dict[str, Any]:
+        return {"name": contact.get("name") or "", "email": contact.get("email") or ""}
 
     def _done(self, m, order, why: str) -> None:
         db.q("UPDATE §.messages SET status = 'processed', reason = %s, order_id = %s WHERE id = %s",
@@ -227,15 +260,15 @@ class LiveRunner:
         extra = [lab for key, lab in (("logo_ready", "votre logo (fichier vectoriel : SVG, PDF ou AI)"),
                                       ("deadline", "la date de livraison souhaitée")) if details.get(key) in (None, "", False)]
         body = pricing.quote_text(q, ref) + (f"\n\nPour lancer la fabrication, merci de nous envoyer aussi : {', '.join(extra)}."
-                                             if extra else "")
-        # Prix d'exemple : jamais d'envoi automatique, un humain valide toujours.
-        auto = bool(grid.get("auto_send_quotes")) and not grid.get("is_example")
+                                             if extra else "") + "\n\nLe devis est joint en PDF."
+        pdf = documents.quote_pdf(q, ref, self._client(contact))
         status = self._send(m, contact, order, f"Devis {ref} — {q['label']}", body, "quote", v.decision,
-                            note or v.reason, v.action_id, auto)
+                            note or v.reason, v.action_id, self._direct(m, grid), attachments=[str(pdf)])
         db.q("""UPDATE §.orders SET status = 'QUOTED', updated_at = now(),
                 details = details || %s::jsonb WHERE id = %s""",
-             (json.dumps({"quote": {**q, "ref": ref}, "quote_count": n, "confirmations_asked": 0}), order["id"]))
-        self._done(m, order, f"devis {ref} : {q['net_ht']:.2f} {q['currency']} HT" + (f" ({note})" if note else ""))
+             (json.dumps({"quote": {**q, "ref": ref, "pdf": str(pdf)}, "quote_count": n, "confirmations_asked": 0}),
+              order["id"]))
+        self._done(m, order, f"devis {ref} : {pricing.money(q['net_ht'], q['currency'])} HT" + (f" ({note})" if note else ""))
         return {"id": m["id"], "result": status, "kind": "quote", "ref": ref}
 
     def _requote(self, m, contact, order, requested, ev, llm_ev, tokens, subject) -> Dict[str, Any]:
@@ -259,13 +292,10 @@ class LiveRunner:
                                             [ev], order_id=str(order["id"]), token_cost=tokens))
         if v.allowed:
             db.q("UPDATE §.orders SET status = 'ACCEPTED', updated_at = now() WHERE id = %s", (order["id"],))
-            body = (f"Bonjour,\n\nMerci, nous avons bien reçu votre accord sur le devis {ref}. "
-                    "Nous lançons la commande auprès de notre atelier et vous envoyons la facture.\n\n"
-                    "Si vous ne l'avez pas encore fait, merci de nous transmettre votre logo (SVG, PDF ou AI).")
-            self._send(m, contact, order, subject, body, "acknowledgment", v.decision, v.reason, v.action_id,
-                       self._auto_quota_ok(contact["id"]))
-            self._done(m, order, f"accord confirmé sur {ref} : commande à lancer")
-            return {"id": m["id"], "result": "accepted", "ref": ref}
+            invoiced = self._invoice(m, contact, order, details["quote"], subject)
+            self._done(m, order, f"accord confirmé sur {ref} : commande à lancer"
+                       + (f", facture {invoiced} émise" if invoiced else ", facture à faire par un humain"))
+            return {"id": m["id"], "result": "accepted", "ref": ref, "invoice": invoiced}
         asked = int(details.get("confirmations_asked", 0))
         if v.decision == "VERIFY" and asked < int(self.policy.get("acceptance.max_confirmation_requests", 2)):
             body = (f"Bonjour,\n\nMerci pour votre retour. Pour lancer la fabrication sans malentendu, pouvez-vous "
@@ -281,6 +311,36 @@ class LiveRunner:
         self._draft_for_human(m, contact, f"Accord non confirmé sur {ref} : {v.reason}", tokens)
         self._done(m, order, f"accord non confirmé sur {ref}")
         return {"id": m["id"], "result": "needs_human"}
+
+    def _invoice(self, m, contact, order, quote, subject) -> Optional[str]:
+        """Facture du devis accepté (PDF). ActionGuard vérifie : commande acceptée, montants identiques, une seule fois."""
+        fresh = db.q("SELECT details FROM §.orders WHERE id = %s", (order["id"],), one=True)["details"] or {}
+        self.state.orders[str(order["id"])] = {"status": "ACCEPTED"}
+        v = self.guard.submit(ActionRequest("COMMERCIAL", "issue_invoice_real",
+                                            {"quote": quote, "accepted_quote": fresh.get("quote") or {},
+                                             "already_invoiced": bool(fresh.get("invoice"))},
+                                            order_id=str(order["id"])))
+        if not v.allowed:
+            self._draft_for_human(m, contact, f"Facture non émise : {v.reason}", 0)
+            return None
+        number = documents.next_invoice_number(date.today())
+        pdf = documents.invoice_pdf(quote, quote["ref"], number, self._client(contact))
+        prof = documents.get_profile()
+        pay = (f"Règlement par virement : {prof['bank']} — RIB {prof['rib']}." if prof.get("rib")
+               else "Nos coordonnées bancaires vous seront communiquées.")
+        body = (f"Bonjour,\n\nMerci, nous avons bien reçu votre accord sur le devis {quote['ref']}. "
+                "Nous lançons la commande auprès de notre atelier.\n\n"
+                f"Veuillez trouver ci-joint la facture {number} d'un montant de "
+                f"{pricing.money(quote['total_ttc'], quote['currency'])} TTC.\n{pay}")
+        if not fresh.get("logo_ready"):
+            body += "\n\nMerci de nous transmettre votre logo (SVG, PDF ou AI) pour lancer la fabrication."
+        self._send(m, contact, order, f"Facture {number} — commande {quote['ref']}", body, "invoice", v.decision,
+                   v.reason, v.action_id, self._direct(m, pricing.get_grid()), attachments=[str(pdf)])
+        db.q("""UPDATE §.orders SET status = 'INVOICED', updated_at = now(), details = details || %s::jsonb
+                WHERE id = %s""",
+             (json.dumps({"invoice": {"number": number, "pdf": str(pdf), "issued": date.today().isoformat(),
+                                      "total_ttc": quote["total_ttc"], "currency": quote["currency"]}}), order["id"]))
+        return number
 
     def _order_for(self, contact: Dict[str, Any], info: Dict[str, Any]) -> Dict[str, Any]:
         """Dossier ouvert du contact, complété avec ce que le client vient de préciser."""
@@ -302,6 +362,25 @@ class LiveRunner:
         return o
 
     @staticmethod
+    def _dossier_line(d: Dict[str, Any]) -> str:
+        parts = [f"{d['quantity']} cartes" if d.get("quantity") else None, d.get("finish"),
+                 f"pour le {d['deadline']}" if d.get("deadline") else None,
+                 "logo reçu" if d.get("logo_ready") else None]
+        return ", ".join(p for p in parts if p) or "rien de précisé"
+
+    def _questions_text(self, missing: List[str], d: Dict[str, Any]) -> str:
+        noted = self._dossier_line(d)
+        return ("Bonjour,\n\nMerci pour votre message."
+                + (f" Nous avons bien noté : {noted}." if noted != "rien de précisé" else "")
+                + "\n\nPour préparer votre devis, pourriez-vous nous préciser :\n"
+                + "\n".join(f"• {x}" for x in missing)
+                + "\n\nNous vous répondons dès réception.")
+
+    def _ack_text(self, d: Dict[str, Any]) -> str:
+        return (f"Bonjour,\n\nMerci, votre demande est complète ({self._dossier_line(d)}). "
+                "Nous préparons votre devis et vous l'envoyons très rapidement.")
+
+    @staticmethod
     def _extract_in_code(info: Dict[str, Any], body: str) -> Dict[str, Any]:
         """Complète ce que l'IA a manqué (jamais ne la contredit) : quantité, date, finition.
 
@@ -309,6 +388,11 @@ class LiveRunner:
         """
         text = re.split(r"\n\s*(cordialement|bien à vous|salutations|--)\b", body, maxsplit=1, flags=re.IGNORECASE)[0]
         out = dict(info)
+        # Correction explicite (« 4 au lieu de 5 », « 250 cartes pas 500 ») : c'est le premier nombre qui compte.
+        corr = re.search(r"\b(\d{1,6})\s*(?:cartes?|pi[eè]ces|exemplaires)?\s*(?:,\s*)?(?:au lieu de|et non|pas|plut[oô]t que)"
+                         r"\s+(?:les\s+)?(\d{1,6})\b", text, re.IGNORECASE)
+        if corr and corr.group(1) != corr.group(2):
+            out["quantity"] = int(corr.group(1))
         if not out.get("quantity"):
             m = (re.search(r"\b(?:nombre|quantit[ée]|qt[ée]|qty)\s*(?:de cartes)?\s*[:=]?\s*(\d{1,6})\b", text, re.IGNORECASE)
                  or re.search(r"\b(\d{1,6})\s*(?:cartes?|exemplaires|pi[eè]ces|unit[ée]s)\b", text, re.IGNORECASE))
@@ -323,8 +407,10 @@ class LiveRunner:
         found = pricing.match_item(pricing.get_grid(), text)
         if len(found) == 1 and not pricing.match_item(pricing.get_grid(), out.get("finish") or ""):
             out["finish"] = found[0]["label"]          # la finition reconnue par les mots-clés de la grille
-        if out.get("logo_ready") in (None, False) and re.search(r"\blogo\b", text, re.IGNORECASE) \
-                and not re.search(r"\b(pas|sans|aucun)\s+(de\s+)?logo\b", text, re.IGNORECASE):
+        if not re.search(r"\blogo\b", text, re.IGNORECASE):
+            out["logo_ready"] = None          # pas mentionné : ne jamais effacer un logo déjà reçu
+        elif out.get("logo_ready") in (None, False) and not re.search(r"\b(pas|sans|aucun)\s+(de\s+)?logo\b",
+                                                                       text, re.IGNORECASE):
             out["logo_ready"] = True
         return out
 

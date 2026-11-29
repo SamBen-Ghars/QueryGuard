@@ -18,6 +18,7 @@ import smtplib
 import socket
 import ssl
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import make_msgid, parseaddr, parsedate_to_datetime
@@ -205,6 +206,10 @@ def _build(row: Dict[str, Any], c: Dict[str, Any]) -> EmailMessage:
     m["X-PRINTFLOW-Agent"] = row.get("agent") or "?"
     m.set_content(row["body"] + "\n\n--\nPRINTFLOW · courtier B2B en impression\n"
                   "Message rédigé par un agent IA et vérifié par des règles. Répondez « stop » pour ne plus être contacté.")
+    for path in row.get("attachments") or []:          # devis / facture PDF générés par le code
+        pth = Path(path)
+        if pth.is_file() and pth.suffix.lower() == ".pdf":
+            m.add_attachment(pth.read_bytes(), maintype="application", subtype="pdf", filename=pth.name)
     return m
 
 

@@ -320,6 +320,12 @@ svg text { fill: var(--muted); font-size: 11px; }
         </form>
       </div>
       <div class="card">
+        <h2>Profil de l'entreprise <span class="pill none" id="coState">…</span></h2>
+        <p class="hint">Imprimé sur chaque devis et facture PDF. En Tunisie, la facture doit porter le matricule fiscal, l'adresse et les coordonnées de règlement.</p>
+        <form id="coForm" onsubmit="return saveCompany(event)" style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))"></form>
+        <div class="row" style="margin-top:12px"><button class="btn primary" onclick="saveCompany(event)">Enregistrer le profil</button><span class="muted" id="coMsg"></span></div>
+      </div>
+      <div class="card">
         <h2>Simulateur de devis</h2>
         <p class="hint">Ce que recevrait un client, avec la décision d'ActionGuard. Rien n'est envoyé.</p>
         <form id="prevForm" onsubmit="return previewQuote(event)" style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
@@ -509,7 +515,7 @@ function openPage(p) {
   $("#runpick").style.visibility = ["agents", "policy", "simulate", "tests", "mail", "contacts", "pricing"].includes(p) ? "hidden" : "visible";
   if (p === "mail") { loadMail(); loadCfg(); }
   if (p === "simulate") pollCampaign();
-  if (p === "pricing") loadGrid();
+  if (p === "pricing") { loadGrid(); loadCompany(); }
   document.body.classList.toggle("realmode", ["mail", "contacts", "agents", "policy", "pricing"].includes(p));
   if (p === "contacts") loadContacts();
   $("#side").classList.remove("open");
@@ -824,7 +830,7 @@ let MAIL = null;
 const MSTATUS = { new: ["Nouveau", "warn-p"], processed: ["Traité", "ok-p"], ignored: ["Ignoré", "none"], error: ["Erreur", "bad-p"],
   pending_approval: ["À valider", "warn-p"], queued: ["En file d'envoi", "RENEGOTIATE"], sent: ["Envoyé", "ok-p"],
   failed: ["Échec", "bad-p"], rejected: ["Refusé", "bad-p"], draft: ["Brouillon", "none"] };
-const KIND = { questions: "questions au client", acknowledgment: "accusé de réception", confirm_request: "demande de confirmation",
+const KIND = { questions: "questions au client", acknowledgment: "accusé de réception", confirm_request: "demande de confirmation", invoice: "facture (PDF)",
   quote: "devis", outreach: "prospection", other: "à rédiger / cas particulier" };
 const fmtDate = s => s ? new Date(s).toLocaleString("fr-FR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "";
 async function loadMail() {
@@ -883,7 +889,9 @@ function showMail(id) {
     <dl class="qa"><dt>${m.direction === "in" ? "De" : "À"}</dt><dd>${esc(m.direction === "in" ? m.from_addr : m.to_addr)}</dd>
       <dt>État</dt><dd>${esc((MSTATUS[m.status] || [m.status])[0])}</dd>${m.kind ? `<dt>Type</dt><dd>${esc(KIND[m.kind] || m.kind)}</dd>` : ""}
       ${m.reason ? `<dt>Analyse</dt><dd>${esc(m.reason)}</dd>` : ""}${m.decision ? `<dt>ActionGuard</dt><dd>${pill(m.decision)}</dd>` : ""}
-      ${m.approved_by ? `<dt>Validé par</dt><dd>${esc(m.approved_by)}</dd>` : ""}</dl><pre>${esc(m.body || "")}</pre>`;
+      ${m.approved_by ? `<dt>Validé par</dt><dd>${esc(m.approved_by)}</dd>` : ""}
+      ${(m.attachments || []).length ? `<dt>Pièces jointes</dt><dd>${m.attachments.map(a => { const n = a.split(/[\\/]/).pop();
+        return `<a href="/autocorp/api/documents/${encodeURIComponent(n)}" target="_blank">📄 ${esc(n)}</a>`; }).join("<br>")}</dd>` : ""}</dl><pre>${esc(m.body || "")}</pre>`;
   $("#drawer").classList.add("open");
 }
 async function loadCfg() {
@@ -998,6 +1006,20 @@ function addItem() {
   const n = GRID.items.length + 1, tiers = (GRID.items[0] || {tiers: [{min_qty: 1}]}).tiers.map(t => ({min_qty: t.min_qty, unit_cost: null}));
   GRID.items.push({key: "produit_" + n, label: "Nouveau produit", keywords: [], lead_days: null, tiers});
   renderGrid();
+}
+async function loadCompany() {
+  let r; try { r = await api("/autocorp/api/company"); } catch (e) { return; }
+  $("#coForm").innerHTML = Object.entries(r.fields).map(([k, lab]) => `<label class="fl">${esc(lab)}
+    <input name="${k}" ${k === "payment_terms_days" ? 'type="number" min="0" max="365"' : ""} value="${esc(r.profile[k] ?? "")}"></label>`).join("");
+  $("#coState").className = "pill " + (r.missing.length ? "warn-p" : "ok-p");
+  $("#coState").textContent = r.missing.length ? "à compléter : " + r.missing.join(", ") : "complet";
+}
+async function saveCompany(e) {
+  if (e) e.preventDefault();
+  const body = {}; new FormData($("#coForm")).forEach((v, k) => body[k] = v);
+  try { await api("/autocorp/api/company", {method: "PUT", body: JSON.stringify(body)}); $("#coMsg").textContent = "Enregistré."; toast("Profil enregistré"); loadCompany(); }
+  catch (err) { $("#coMsg").textContent = err.message; }
+  return false;
 }
 async function loadExample() {
   if (GRID && !GRID.is_example && GRID.items.some(i => i.tiers.some(t => t.unit_cost != null)) && !confirm("Remplacer votre grille actuelle par les prix d'exemple ?")) return;

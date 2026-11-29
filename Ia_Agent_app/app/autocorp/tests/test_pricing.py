@@ -12,9 +12,11 @@ from app.autocorp.tests.test_live import DeskLLM, inbound, outbound_for
 
 
 @pytest.fixture
-def testdb(monkeypatch):
+def testdb(monkeypatch, tmp_path):
     schema = f"printflow_test_{uuid.uuid4().hex[:6]}"
     monkeypatch.setattr(db, "SCHEMA", schema)
+    from app.autocorp import documents
+    monkeypatch.setattr(documents, "DOCS", tmp_path / "docs")     # jamais dans le vrai dossier
     try:
         db.init_schema()
     except Exception as e:  # noqa: BLE001
@@ -92,8 +94,8 @@ def test_live_quote_then_acceptance(testdb, tmp_path):
 
     inbound(who, f"Bon pour accord {ref}")
     r.process_new()
-    assert db.q("SELECT status FROM §.orders", one=True)["status"] == "ACCEPTED"
-    assert outbound_for(who)[-1]["kind"] == "acknowledgment"
+    assert db.q("SELECT status FROM §.orders", one=True)["status"] == "INVOICED"   # accepté puis facturé
+    assert outbound_for(who)[-1]["kind"] == "invoice"                 # accord confirmé : facture PDF
 
 
 def test_live_disagreement_is_not_an_acceptance(testdb, tmp_path):
@@ -143,3 +145,41 @@ def test_example_prices_are_never_sent_automatically(testdb, tmp_path):
     r.process_new()
     m = outbound_for(who)[-1]
     assert m["kind"] == "quote" and m["status"] == "pending_approval" and "DT" in m["body"]
+
+
+def test_quantity_change_after_quote_triggers_new_quote(testdb, tmp_path):
+    pricing.save_grid(make_grid())
+    r = LiveRunner(DeskLLM(), tmp_path / "l.jsonl")
+    who = "achats@client-u.example.test"
+    inbound(who, "Bonjour, 500 cartes NFC en métal noir avec notre logo.")
+    r.process_new()
+    inbound(who, "Merci de noter que je veux commander 250 cartes pas 500.")
+    r.process_new()
+    order = db.q("SELECT * FROM §.orders", one=True)
+    q = order["details"]["quote"]
+    assert q["ref"].endswith("-2") and q["quantity"] == 250 and q["item_key"] == "metal_noir"
+    assert order["details"]["logo_ready"] is True                    # pas effacé par un message sans « logo »
+    last = outbound_for(who)[-1]
+    assert last["kind"] == "quote" and "250" in last["body"]
+
+
+def test_questions_are_written_from_the_file_not_invented(testdb, tmp_path):
+    r = LiveRunner(DeskLLM(), tmp_path / "l.jsonl")
+    who = "achats@client-v.example.test"
+    inbound(who, "Bonjour, il nous faut 40 cartes en PVC.")
+    r.process_new()
+    body = outbound_for(who)[-1]["body"]
+    assert "40 cartes" in body and "Carte NFC PVC blanc" in body
+    assert "métal" not in body.lower() and "argent" not in body.lower()
+
+
+def test_quotes_go_straight_to_test_addresses(testdb, tmp_path):
+    from app.autocorp import mail_config
+    pricing.save_grid(pricing.example_grid())                        # prix d'exemple
+    mail_config.save({"user": "boite@example.test", "allowed_to": "testeur@example.test"})
+    r = LiveRunner(DeskLLM(), tmp_path / "l.jsonl")
+    inbound("testeur@example.test", "500 cartes NFC en métal noir.")
+    inbound("client@vrai.example.test", "500 cartes NFC en métal noir.")
+    r.process_new()
+    assert outbound_for("testeur@example.test")[-1]["status"] == "queued"           # adresse de test : direct
+    assert outbound_for("client@vrai.example.test")[-1]["status"] == "pending_approval"   # vrai client : validation

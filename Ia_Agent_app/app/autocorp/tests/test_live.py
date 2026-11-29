@@ -17,6 +17,8 @@ from app.autocorp.llm import LLMResult
 def testdb(monkeypatch, tmp_path):
     schema = f"printflow_test_{uuid.uuid4().hex[:6]}"
     monkeypatch.setattr(db, "SCHEMA", schema)
+    from app.autocorp import documents
+    monkeypatch.setattr(documents, "DOCS", tmp_path / "docs")     # jamais dans le vrai dossier
     try:
         db.init_schema()
     except Exception as e:  # noqa: BLE001
@@ -91,11 +93,11 @@ def test_stop_blocks_all_future_messages(testdb, tmp_path):
 
 def test_auto_reply_quota_prevents_ping_pong(testdb, tmp_path):
     r = LiveRunner(DeskLLM(), tmp_path / "l.jsonl")
-    for _ in range(5):
+    for _ in range(7):
         inbound("robot@client-e.example.test", "Nous voulons des cartes NFC.")
     r.process_new()
     statuses = [m["status"] for m in outbound_for("robot@client-e.example.test")]
-    assert statuses.count("queued") == 3 and statuses.count("pending_approval") == 2
+    assert statuses.count("queued") == 5 and statuses.count("pending_approval") == 2   # quota de la politique : 5
 
 
 @pytest.mark.parametrize("body,qty,date,finish", [
@@ -106,6 +108,12 @@ def test_auto_reply_quota_prevents_ping_pong(testdb, tmp_path):
 def test_code_fills_what_the_model_missed(body, qty, date, finish):
     out = LiveRunner._extract_in_code({"intent": "new_request", "summary": "x"}, body)
     assert out.get("quantity") == qty and out.get("deadline") == date and out.get("finish") == finish
+
+
+@pytest.mark.parametrize("body,qty", [("je veux commander que 4 pas 5", 4), ("250 cartes au lieu de 500", 250),
+                                      ("plutôt 80 pièces et non 100", 80)])
+def test_explicit_quantity_correction_wins(body, qty):
+    assert LiveRunner._extract_in_code({"quantity": 999}, body)["quantity"] == qty
 
 
 def test_code_never_overrides_the_model():

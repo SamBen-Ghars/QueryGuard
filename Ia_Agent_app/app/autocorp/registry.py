@@ -64,6 +64,7 @@ EDITABLE = {
     "odd_weight": ("Poids ODD dans le choix d'imprimeur (0 = prix seul)", 0, 1),
     "impact.local_max_km": ("Distance max. d'un imprimeur « local » (km)", 0, 2000),
     "impact.overorder_tolerance_pct": ("Marge sur le besoin annoncé avant option éco (%)", 0, 100),
+    "live.max_auto_replies_per_contact_per_day": ("Réponses automatiques max. par client et par jour", 1, 50),
 }
 
 
