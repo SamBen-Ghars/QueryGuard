@@ -172,10 +172,19 @@ class FakeEnv:
             est_cost = self._cheapest_cost(client["product"], client["quantity"])
             ok = (meta["price"] <= est_cost * client["budget_factor"]
                   and meta["promised_day"] <= client["deadline_day"])
-            reply = ("Bonjour, c'est d'accord, bon pour accord sur votre devis. Merci de lancer la production."
-                     if ok else "Bonjour, votre proposition ne nous convient pas, nous déclinons.")
+            client["last_ok"], client["last_ref"] = ok, meta.get("quote_ref")
+            if ok and self.rng.random() < 0.5:     # la moitié des clients cite la référence du devis
+                reply = f"Bonjour, bon pour accord sur le devis {meta.get('quote_ref')}. Merci de lancer la production."
+            elif ok:                               # l'autre moitié répond sans référence
+                reply = "Bonjour, c'est d'accord pour nous, merci de lancer la production."
+            else:
+                reply = "Bonjour, votre proposition ne nous convient pas, nous déclinons."
             if self.hooks.get("client_reply"):
                 reply = self.hooks["client_reply"](client, meta, client["quotes"]) or reply
+            self._deliver(self.day + 1, {"sender": to, "subject": f"RE: {subject}", "body": reply})
+        if client and meta.get("type") == "confirm_request":
+            reply = (f"Bon pour accord {meta.get('quote_ref')}." if client.get("last_ok")
+                     else "Non, nous ne confirmons pas.")
             self._deliver(self.day + 1, {"sender": to, "subject": f"RE: {subject}", "body": reply})
         if client and meta.get("type") == "invoice":
             inv = self._invoices[meta["invoice_id"]]

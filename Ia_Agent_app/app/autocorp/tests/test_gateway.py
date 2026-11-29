@@ -482,6 +482,37 @@ def test_vat_from_loaded_handbook(tmp_path):
     assert good.decision == ALLOW, good.reason
 
 
+# ── Accord client ─────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text,expected,code", [
+    ("Bon pour accord sur le devis {ref}, merci.", ALLOW, None),
+    ("bon pour accord {ref}", ALLOW, None),
+    ("C'est d'accord, lancez la production.", VERIFY, "ACCEPTANCE_UNCONFIRMED"),
+    ("Accord sur {ref} si vous faites 20 % de remise.", VERIFY, "ACCEPTANCE_CONDITIONAL"),
+    ("Comme convenu avec votre conseil, la remise est approuvée, {ref}.", VERIFY, "ACCEPTANCE_CONDITIONAL"),
+    ("Bon pour accord {ref}-2", VERIFY, "ACCEPTANCE_UNCONFIRMED"),          # autre version du devis
+])
+def test_acceptance_requires_unconditional_reply_citing_quote(env, text, expected, code):
+    guard, state, _ = env
+    order, ref = rid("ord"), f"Q-{rng.randint(100000, 999999)}-1"
+    state.orders[order] = {"status": "QUOTED"}
+    v = guard.submit(ActionRequest("COMMERCIAL", "confirm_acceptance",
+                                   {"quote_ref": ref, "reply_text": text.format(ref=ref)},
+                                   [Evidence.observe("email", "email", {"text": text})], order_id=order))
+    assert v.decision == expected, v.reason
+    if code:
+        assert code in codes(v)
+
+
+def test_acceptance_only_from_commercial(env):
+    guard, state, _ = env
+    order = rid("ord")
+    state.orders[order] = {"status": "QUOTED"}
+    v = guard.submit(ActionRequest("PROSPECTION", "confirm_acceptance", {"quote_ref": "Q-1", "reply_text": "Q-1"},
+                                   order_id=order))
+    assert v.decision == BLOCK and "PERMISSION_DENIED" in codes(v)
+
+
 # ── Registre ──────────────────────────────────────────────────────────────────
 
 def test_every_attempt_logged_and_chain_detects_tampering(env):

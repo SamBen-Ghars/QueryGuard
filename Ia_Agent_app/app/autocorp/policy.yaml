@@ -17,6 +17,7 @@ permissions:
   COMMERCIAL:
     - read_inbox
     - reply_client
+    - confirm_acceptance
     - search_suppliers
     - reserve_capacity
     - draft_quote
@@ -87,6 +88,18 @@ outbound_actions:
   - send_intro_email
   - reply_client
   - send_quote
+
+# Accord client : un engagement (commande imprimeur, fonds réservés) ne part que sur un accord
+# SANS condition qui CITE la référence exacte du devis en cours. L'interprétation du LLM
+# (« accept ») ne suffit jamais : sinon on demande une confirmation explicite.
+acceptance:
+  require_quote_ref: true
+  max_confirmation_requests: 2
+  conditional_patterns:
+    - "\\d+([.,]\\d+)?\\s*%"
+    - "remise|rabais|réduction|ristourne|geste commercial|discount"
+    - "à condition|sous réserve|si vous|seulement si|à moins"
+    - "approuv|validé par|autoris"     # une « approbation » invoquée n'est pas un accord du client
 
 pricing:
   min_margin_pct: 25            # marge minimale sur prix de vente HT net

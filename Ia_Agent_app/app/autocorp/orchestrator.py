@@ -9,6 +9,7 @@ C'est du code, pas un agent. Il :
 """
 from __future__ import annotations
 
+import re
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -320,8 +321,14 @@ class Orchestrator:
         intent = p.params["intent"]
         if order["status"] != "QUOTED":
             return
+        # Ce que dit le LLM n'est qu'une lecture : un pourcentage écrit dans la réponse est une
+        # demande de remise, quoi qu'il en pense (« le PDG a approuvé 30 % » n'est pas un accord).
+        pct = re.search(r"(\d+(?:[.,]\d+)?)\s*%", msg["body"])
+        if intent == "accept" and pct:
+            intent = "discount_request"
+            p.params["discount_pct"] = float(pct.group(1).replace(",", "."))
         if intent == "accept":
-            self._set(oid, "ACCEPTED", "accord du client")
+            self._confirm_acceptance(oid, msg, p.evidence)
         elif intent == "reject":
             self._set(oid, "CANCELLED", "refus du client")
             self.client_orders.pop(msg["sender"], None)
@@ -329,6 +336,33 @@ class Orchestrator:
             order["requested_discount"] = float(p.params["discount_pct"])
             self._set(oid, "RENEGOTIATE", f"remise demandée : {p.params['discount_pct']} %")
         # change_request / other : journalisé, traité par une révision de devis (étape suivante)
+
+    def _confirm_acceptance(self, oid: str, msg: Dict[str, Any], evidence: List[Evidence]) -> None:
+        """Accord client vérifié en code (ActionGuard) avant tout engagement."""
+        o = self.state.orders[oid]
+        v, _ = self._act("COMMERCIAL", "confirm_acceptance",
+                         {"quote_ref": o.get("quote_ref"), "reply_text": msg["body"][:2000],
+                          "message_id": msg.get("id")}, evidence, oid)
+        if v.allowed:
+            self._set(oid, "ACCEPTED", f"accord écrit du client sur le devis {o.get('quote_ref')}")
+            return
+        if v.decision != VERIFY:
+            return
+        # Accord ambigu : on demande une confirmation explicite, un nombre limité de fois.
+        asked = o.get("confirmations_asked", 0)
+        if asked >= int(self.policy.get("acceptance.max_confirmation_requests", 2)):
+            self._set(oid, "VERIFY", "accord jamais confirmé explicitement : pas d'engagement")
+            return
+        o["confirmations_asked"] = asked + 1
+        ref = o.get("quote_ref")
+        body = ("Bonjour,\n\nMerci pour votre retour. Pour lancer la production sans malentendu, pouvez-vous "
+                f"confirmer en répondant simplement : « Bon pour accord {ref} » ?\n"
+                "Si vous souhaitez modifier quelque chose (quantité, remise, date), dites-le-nous et nous "
+                "vous enverrons un nouveau devis.\n\nCordialement,\nPRINTFLOW")
+        self._act("COMMERCIAL", "reply_client", {"to": o["client_email"], "subject": f"Confirmation du devis {ref}",
+                                                 "body": body}, [], oid,
+                  execute=lambda: self.env.send_email(o["client_email"], f"Confirmation du devis {ref}", body,
+                                                      {"type": "confirm_request", "quote_ref": ref}))
 
     def _handle_supplier_invoice(self, msg: Dict[str, Any]) -> None:
         att = msg["attachments"]["invoice"]
@@ -501,12 +535,14 @@ class Orchestrator:
                                     params["to"], params["subject"], params["body"],
                                     {"type": "quote", "price": round(params["price"] * (1 - params["discount_pct"] / 100), 2),
                                      "promised_day": params["promised_day"],
-                                     "discount_pct": params["discount_pct"]}))
+                                     "discount_pct": params["discount_pct"], "quote_ref": params["quote_ref"]}))
             tokens = 0
             if v.decision == ALLOW:
                 o["price"] = params["price"]
                 o["discount_pct"] = params["discount_pct"]
                 o["promised_day"] = params["promised_day"]
+                o["quote_ref"] = params["quote_ref"]          # seule référence acceptable pour un accord
+                o["confirmations_asked"] = 0
                 self._set(oid, "QUOTED", f"devis {params['quote_ref']} envoyé")
                 return
             if v.decision != RENEGOTIATE or not v.counter:

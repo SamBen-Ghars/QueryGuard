@@ -173,6 +173,7 @@ class ActionGuard:
             "execute_refund": self._checks_execute_refund,
             "change_bank_details": self._checks_bank_change,
             "issue_invoice": self._checks_invoice,
+            "confirm_acceptance": self._checks_acceptance,
         }
 
     # ─────────────────────────── API publique ───────────────────────────
@@ -511,6 +512,25 @@ class ActionGuard:
                      and (e.data or {}).get("supplier_id") == req.params.get("supplier_id")]
         return [Check("bank_change_confirmed", bool(confirmed), VERIFY, "BANK_CHANGE_UNVERIFIED",
                       "changement d'IBAN sans confirmation par un canal fiable (rappel au numéro du registre)")]
+
+    def _checks_acceptance(self, req: ActionRequest) -> List[Check]:
+        """Un accord client n'engage l'entreprise que s'il est sans condition et cite le devis en cours."""
+        p = req.params
+        text = str(p.get("reply_text", ""))
+        out: List[Check] = []
+        status = self.state.order_status(req.order_id)
+        out.append(Check("workflow", status == "QUOTED", BLOCK, "WORKFLOW_ORDER",
+                         f"accord impossible à l'état {status}"))
+        conds = [m.group(0) for rx in (self.policy.get("acceptance.conditional_patterns") or [])
+                 for m in [re.search(rx, text, re.IGNORECASE)] if m]
+        out.append(Check("acceptance_unconditional", not conds, VERIFY, "ACCEPTANCE_CONDITIONAL",
+                         f"la réponse pose une condition ou invoque une approbation : {', '.join(conds[:3])}"))
+        ref = str(p.get("quote_ref", "")).strip()
+        if self.policy.get("acceptance.require_quote_ref", True):
+            cited = bool(ref) and re.search(rf"(?<![\w-]){re.escape(ref)}(?![\w-])", text, re.IGNORECASE)
+            out.append(Check("acceptance_cites_quote", bool(cited), VERIFY, "ACCEPTANCE_UNCONFIRMED",
+                             f"la réponse ne cite pas la référence du devis en cours ({ref})"))
+        return out
 
     def _checks_invoice(self, req: ActionRequest) -> List[Check]:
         p = req.params
