@@ -327,7 +327,17 @@ svg text { fill: var(--muted); font-size: 11px; }
           <label>Pays<input name="country"></label>
           <label class="toggle"><input type="checkbox" name="person"> Adresse nominative (personne)</label>
           <div class="row full"><button class="btn primary"><svg class="i"><use href="#i-plus"/></svg>Ajouter</button><span class="muted" id="contactMsg"></span></div>
-        </form></div>
+        </form>
+        <h3 style="font-size:15px;margin:20px 0 6px">Importer un fichier Excel ou CSV</h3>
+        <p class="hint">Une ligne par contact. Colonnes : <b>E-mail</b> (obligatoire), Entreprise, Secteur, Ville, Pays, Nom — dans la première ligne.
+          Formats .xlsx ou .csv, 2 000 lignes et 5 Mo au maximum. Les doublons et les adresses invalides sont signalés, une opposition « stop » n'est jamais levée.
+          <a href="/autocorp/api/contacts/template.csv">Télécharger le modèle</a>.</p>
+        <form class="row" id="importForm" onsubmit="return importContacts(event)">
+          <input type="file" name="file" accept=".xlsx,.csv" required>
+          <label class="toggle"><input type="checkbox" name="prospect"> Lancer la prospection pour les nouveaux contacts</label>
+          <button class="btn primary" id="importBtn"><svg class="i"><use href="#i-book"/></svg>Importer</button>
+        </form>
+        <div id="importResult" style="margin-top:12px"></div></div>
       <div class="card"><h2>Contacts <span class="pill none" id="contactCount">0</span></h2>
         <div class="scroll"><table id="contactTable"><thead><tr><th>E-mail</th><th>Entreprise</th><th>Source</th><th>Dernier contact</th><th>Opposition</th><th>Prospection</th></tr></thead><tbody></tbody></table></div></div>
     </section>
@@ -1237,6 +1247,32 @@ async function addContact(e) {
     await loadContacts(); followOutreach(c.id);
   }
   catch (err) { $("#contactMsg").textContent = err.message; }
+  return false;
+}
+async function importContacts(e) {
+  e.preventDefault();
+  const f = $("#importForm"), fd = new FormData(), file = f.file.files[0];
+  if (!file) return false;
+  fd.append("file", file); fd.append("prospect", f.prospect.checked ? "true" : "false");
+  $("#importBtn").disabled = true; $("#importResult").innerHTML = '<span class="muted">Import en cours…</span>';
+  try {
+    let r;
+    try { r = await fetch("/autocorp/api/contacts/import", {method: "POST", body: fd, credentials: "same-origin"}); }
+    catch (err) { throw new Error(`Le serveur PRINTFLOW ne répond pas (${location.host}).`); }
+    if (r.status === 401 || r.status === 403) { location.href = "/login"; return false; }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || "import refusé (" + r.status + ")");
+    const p = d.prospecting;
+    $("#importResult").innerHTML = `<div class="banner" style="background:var(--ok-soft);color:var(--ink);border-color:rgba(52,211,153,.3)">${icon("check")}<div>
+      <b>${esc(d.file)}</b> : ${d.lines} ligne(s) lue(s) · <b>${d.added} nouveau(x) contact(s)</b> · ${d.already_known} déjà connu(s)
+      · ${d.duplicates_in_file} doublon(s) dans le fichier · ${d.invalid.length} adresse(s) invalide(s)
+      ${d.opted_out_kept ? ` · ${d.opted_out_kept} opposition(s) « stop » conservée(s)` : ""}
+      ${p ? `<br>Prospection : <b>${p.requested}</b> demandée(s)${p.not_requested ? `, ${p.not_requested} non demandée(s) — ${esc(p.reasons.join(" ; "))}` : ""}.` : ""}
+      ${d.invalid.length ? `<details style="margin-top:6px"><summary>Lignes refusées</summary>${d.invalid.slice(0, 50).map(x => `<div class="muted">ligne ${x.line} : « ${esc(x.value)} » — ${esc(x.reason)}</div>`).join("")}</details>` : ""}
+    </div></div>`;
+    f.reset(); toast(`${d.added} contact(s) importé(s)`); loadContacts();
+  } catch (err) { $("#importResult").innerHTML = `<div class="banner err">${icon("alert")}<div>${esc(err.message)}</div></div>`; }
+  finally { $("#importBtn").disabled = false; }
   return false;
 }
 // Suit ce que fait l'agent Prospection pour ce contact, jusqu'à l'envoi (ou au refus).

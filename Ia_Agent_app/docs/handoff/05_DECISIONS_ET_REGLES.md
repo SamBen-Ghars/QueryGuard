@@ -34,6 +34,8 @@ Chaque décision ci-dessous vient d'un problème **constaté** pendant le projet
 | Une file d'envoi avec nouvel essai ; un message déjà parti n'est **jamais** renvoyé | Coupures réseau |
 | Montants en **DT à 3 décimales**, TVA 19 %, **timbre fiscal 1 DT**, dates jj/mm/aaaa, montant en toutes lettres | Contexte tunisien demandé |
 | Pas de génération d'image : la photo de prospection est fournie par l'équipe (cartes métal vierges, sans marque) | Brief ; les 2 autres images portaient d'autres marques (FKJ, BZ Printing, filigrane Ouedkniss) |
+| **Pas de collecte de contacts sur le web (scraping)** : les contacts viennent de l'**import Excel/CSV** fourni par l'équipe, de la saisie manuelle ou des e-mails reçus (décision de l'équipe, 29/11/2026) | L'énoncé : « *Fully offline, synthetic data* », « *Nothing touches a real system* », « *No real data, no network access* ». Le scraping ajouterait à la fois des données réelles et un accès réseau. Le mode réel (Gmail) reste une extension produit, **hors de la démo et des chiffres évalués** |
+| Import : `.xlsx` lu sans dépendance (ZIP + XML de la bibliothèque standard), limites 5 Mo / 50 Mo décompressés / 2 000 lignes ; une opposition « stop » n'est jamais levée par un import ; prospection seulement si cochée, avec les règles de l'ajout manuel | Pas de téléchargement de bibliothèque (hors ligne) ; fichiers piégés ; légal (opposition) |
 
 ## Simulation et mesures
 

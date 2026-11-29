@@ -23,7 +23,7 @@ car Windows (Smart App Control) bloque les bibliothèques Python compilées.
 Règles de travail de l'équipe (respecte-les) :
 - Réponds en **français**, clairement ; sépare toujours **mesuré** et **attendu** ; ne prétends jamais qu'un test
   a réussi sans l'avoir exécuté et montré.
-- Après chaque étape : lance les tests (`python -m pytest -p no:cacheprovider`, 196 doivent passer), montre le
+- Après chaque étape : lance les tests (`python -m pytest -p no:cacheprovider`, 204 doivent passer), montre le
   résultat réel, puis attends notre accord avant de commiter ou de passer à la suite.
 - Ne code jamais en dur un scénario, un nom de fichier ou un résultat attendu ; pas de sécurité par prompt seul ;
   pas de cloud ni de CDN dans la console ; ne commite jamais `.env` ; ne saisis jamais toi-même un mot de passe réel.

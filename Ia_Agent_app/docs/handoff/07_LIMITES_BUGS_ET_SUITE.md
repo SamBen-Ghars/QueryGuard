@@ -41,10 +41,10 @@
    de la **facture F-2026-0001 en PDF**.
 
 ### Mode réel (demandes de l'équipe)
-5. **Recherche de prospects sur Internet** (scraping) — demandé ; **pays/ville et secteurs à préciser par l'équipe**.
-   Cadre convenu : OpenStreetMap / registres ouverts / pages contact en respectant robots.txt ; **uniquement des
-   adresses génériques d'entreprise** ; source + date conservées ; liste « stop » ; pas de Google/LinkedIn ;
-   premier e-mail toujours validé ; file d'attente réseau pour fonctionner hors ligne.
+5. ~~Recherche de prospects sur Internet (scraping)~~ **abandonnée le 29/11/2026** : contraire à l'énoncé
+   (« no real data, no network access », voir 05). Remplacée par l'**import Excel/CSV** (page Contacts, fait le
+   29/11, `contacts_import.py`, `tests/test_contacts_import.py`). Secteurs visés par l'équipe pour ses listes :
+   hôtels et restaurants, agences et cabinets, commerces et boutiques, événementiel et salons.
 6. Lire les pièces jointes (logo), suivi de paiement (bouton « marquer payée » ou relevé bancaire), acompte,
    page « Commandes réelles » dans la console.
 7. Option : messages en arabe / derja (actuellement français).

@@ -29,9 +29,10 @@ Le dossier `../Claude outputs/` (hors projet) n'est volontairement pas versionn�
 
 ## Tests
 
-**196 tests passent** (`python -m pytest -p no:cacheprovider`) — 180 au 29/11 04h30, + 4 d'ablation
-(`tests/test_ablation.py`), + 5 de la page Modèles IA (`tests/test_models.py`), + 2 du rappel de devis
-(`tests/test_documents.py`), + 3 de la prospection automatique (`tests/test_prospect.py`), vérifié le 29/11 vers 05h25.
+**204 tests passent** (`python -m pytest -p no:cacheprovider`) — 180 au 29/11 04h30, + 4 d'ablation
+(`tests/test_ablation.py`), + 5 de la page Modèles IA (`tests/test_models.py`), + 2 du rappel de devis et 2 après
+accord (`tests/test_documents.py`), + 3 de la prospection automatique (`tests/test_prospect.py`), + 8 de l'import
+Excel/CSV (`tests/test_contacts_import.py`), vérifié le 29/11 vers 06h.
 
 ## Page « Modèles IA » (29/11/2026)
 

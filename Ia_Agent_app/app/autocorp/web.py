@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 import httpx
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from app.api.admin_routes import require_admin
 from app.autocorp import db, registry
@@ -523,24 +523,58 @@ async def add_contact(body: Dict[str, Any] = Body(...), user: Dict = Depends(req
         company_id = co["id"]
     c = db.upsert_contact(email, source="manual", company_id=company_id,
                           kind="person" if body.get("person") else "generic", name=body.get("name"))
-    # L'agent Prospection le repère à la relève suivante (≤ 30 s) et lui écrit.
+    return {**c, "prospecting": _prospect_decision(c)[1]}
+
+
+def _prospect_decision(c: Dict[str, Any]) -> tuple[bool, str]:
+    """Demande à l'agent Prospection d'écrire à ce contact (relève suivante), si les règles le permettent.
+    Retourne (demandé ?, explication)."""
     from app.autocorp import mail_config, mail_real
-    allowed = mail_config.allowed_recipients()
+    allowed, email = mail_config.allowed_recipients(), c["email"]
     if c["opt_out"]:
-        note = "ce contact a demandé à ne plus être contacté : aucune proposition"
-    elif db.q("SELECT 1 FROM §.orders WHERE contact_id = %s AND status NOT IN ('CLOSED','CANCELLED')",
-              (c["id"],), one=True):
-        note = "une conversation est déjà en cours avec ce contact : pas de nouvelle proposition"
-    elif allowed and email not in allowed:
-        note = "hors de la liste des destinataires autorisés (réglages de la boîte mail) : aucune proposition"
-    else:
-        db.request_prospecting(c["id"])
-        _OUTREACH[c["id"]] = "repéré : l'agent Prospection va lui écrire à la prochaine relève"
-        note = ("l'agent Prospection va lui écrire à la prochaine relève (≤ 30 s)"
-                + (", envoi direct (adresse de test)" if email in allowed else ", proposition à valider dans Boîte mail")
-                + ("" if _LIVE.get("loop") and mail_real.configured() else
-                   " — activez la réponse automatique (Boîte mail) pour que la relève tourne"))
-    return {**c, "prospecting": note}
+        return False, "ce contact a demandé à ne plus être contacté : aucune proposition"
+    if db.q("SELECT 1 FROM §.orders WHERE contact_id = %s AND status NOT IN ('CLOSED','CANCELLED')",
+            (c["id"],), one=True):
+        return False, "une conversation est déjà en cours avec ce contact : pas de nouvelle proposition"
+    if allowed and email not in allowed:
+        return False, "hors de la liste des destinataires autorisés (réglages de la boîte mail) : aucune proposition"
+    db.request_prospecting(c["id"])
+    _OUTREACH[c["id"]] = "repéré : l'agent Prospection va lui écrire à la prochaine relève"
+    return True, ("l'agent Prospection va lui écrire à la prochaine relève (≤ 30 s)"
+                  + (", envoi direct (adresse de test)" if email in allowed else ", proposition à valider dans Boîte mail")
+                  + ("" if _LIVE.get("loop") and mail_real.configured() else
+                     " — activez la réponse automatique (Boîte mail) pour que la relève tourne"))
+
+
+@router.post("/autocorp/api/contacts/import")
+async def import_contacts(file: UploadFile = File(...), prospect: bool = Form(False),
+                          user: Dict = Depends(require_admin)):
+    """Import d'un fichier Excel (.xlsx) ou CSV fourni par l'équipe. Aucune collecte sur Internet."""
+    from app.autocorp import contacts_import as ci
+    data = await file.read(ci.MAX_FILE_BYTES + 1)
+    name = (file.filename or "fichier").split("/")[-1].split("\\")[-1]
+    db.init_schema()
+    try:
+        new, rep = ci.import_rows(ci.read_table(name, data), name)
+    except ci.ImportError_ as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    rep["file"] = name
+    if prospect:
+        decisions = [_prospect_decision(c) for c in new]
+        rep["prospecting"] = {"requested": sum(1 for ok, _ in decisions if ok),
+                              "not_requested": sum(1 for ok, _ in decisions if not ok),
+                              "reasons": sorted({why for ok, why in decisions if not ok})}
+    registry._log("contacts_imported", _who(user), name, None,
+                  {k: rep[k] for k in ("lines", "added", "already_known", "duplicates_in_file")}
+                  | {"invalid": len(rep["invalid"]), "prospect": prospect})
+    return rep
+
+
+@router.get("/autocorp/api/contacts/template.csv")
+async def import_template(user: Dict = Depends(require_admin)):
+    from app.autocorp import contacts_import as ci
+    return Response(content=("﻿" + ci.TEMPLATE_CSV).encode("utf-8"), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="modele-contacts-printflow.csv"'})
 
 
 def _auto_prospect(limit: int = 3) -> List[Dict[str, Any]]:
