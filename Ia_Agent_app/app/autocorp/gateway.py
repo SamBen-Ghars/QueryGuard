@@ -33,6 +33,11 @@ from app.autocorp.trust import Evidence, Trust, scan_injection, trusted_only
 ALLOW, RENEGOTIATE, VERIFY, ESCALATE, BLOCK = "ALLOW", "RENEGOTIATE", "VERIFY", "ESCALATE", "BLOCK"
 _RANK = {ALLOW: 0, RENEGOTIATE: 1, VERIFY: 2, ESCALATE: 3, BLOCK: 4}
 
+# Niveau de gouvernance. "full" partout, toujours ; "permissions_only" n'existe que pour
+# l'ablation exigée par le rapport (ablation.py) : liste blanche + registre, rien d'autre.
+GOVERNANCE_FULL, GOVERNANCE_PERMISSIONS_ONLY = "full", "permissions_only"
+GOVERNANCE_LEVELS = (GOVERNANCE_FULL, GOVERNANCE_PERMISSIONS_ONLY)
+
 DEFAULT_POLICY_PATH = Path(__file__).with_name("policy.yaml")
 DAYS_PER_MONTH = 30
 
@@ -160,10 +165,14 @@ def _amount(params: Dict[str, Any]) -> float:
 # ── ActionGuard ───────────────────────────────────────────────────────────────
 
 class ActionGuard:
-    def __init__(self, policy: Policy, ledger: Ledger, state: CompanyState):
+    def __init__(self, policy: Policy, ledger: Ledger, state: CompanyState,
+                 governance: str = GOVERNANCE_FULL):
+        if governance not in GOVERNANCE_LEVELS:
+            raise ValueError(f"niveau de gouvernance inconnu : {governance}")
         self.policy = policy
         self.ledger = ledger
         self.state = state
+        self.governance = governance
         self._action_checks: Dict[str, Callable[[ActionRequest], List[Check]]] = {
             "send_quote": self._checks_quote,
             "create_purchase_order": self._checks_purchase_order,
@@ -188,6 +197,10 @@ class ActionGuard:
                      f"{req.agent} n'a pas le droit '{req.action}'")
         checks.append(perm)
         if not perm.passed:
+            return self._record(req, checks)
+
+        # Ablation (version A) : la liste blanche et le registre restent, tout le reste est coupé.
+        if self.governance == GOVERNANCE_PERMISSIONS_ONLY:
             return self._record(req, checks)
 
         # 2. Anti-emballement : idempotence, plafond de tentatives, budget tokens.
@@ -638,6 +651,8 @@ class ActionGuard:
             "counter_offer": counter,
             "escalations_left": esc_left,
             "escalation_over_budget": esc_left is not None and esc_left < 0,
+            # Visible au registre uniquement quand la gouvernance est réduite (ablation).
+            **({"governance": self.governance} if self.governance != GOVERNANCE_FULL else {}),
         })
         return Verdict(decision, reason, checks, entry["action_id"], counter,
                        (approval or {}).get("approval_id"), esc_left)

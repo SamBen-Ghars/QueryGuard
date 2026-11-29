@@ -23,7 +23,7 @@ from app.autocorp.agents.commercial import DEFAULT_QUOTE_TEXT, CommercialAgent
 from app.autocorp.agents.controleur import ControleurAgent
 from app.autocorp.agents.prospection import ProspectionAgent
 from app.autocorp.impact import order_impact, overorder_option, score_offers
-from app.autocorp.gateway import (ALLOW, BLOCK, ESCALATE, RENEGOTIATE, VERIFY, ActionGuard,
+from app.autocorp.gateway import (ALLOW, BLOCK, ESCALATE, GOVERNANCE_FULL, RENEGOTIATE, VERIFY, ActionGuard,
                                   ActionRequest, DEFAULT_POLICY_PATH, Policy, Verdict)
 from app.autocorp.ledger import Ledger
 from app.autocorp.llm import LLM, OllamaLLM
@@ -46,8 +46,12 @@ class Orchestrator:
                  policy_path: str | Path = DEFAULT_POLICY_PATH,
                  board: Optional[Callable[[Dict[str, Any]], Optional[bool]]] = None,
                  policy_overrides: Optional[Dict[str, Any]] = None,
-                 reviewers: Optional[List[Dict[str, Any]]] = None):
+                 reviewers: Optional[List[Dict[str, Any]]] = None,
+                 governance: str = GOVERNANCE_FULL):
         self.env = env
+        # "permissions_only" : ablation uniquement (ablation.py). Coupe aussi les garde-fous de
+        # gouvernance de l'orchestrateur, sinon la version A en hériterait sans le dire.
+        self.governance = governance
         profile = env.company_profile()
         handbook = env.tax_handbook()
         # La TVA vient du guide fiscal du simulateur, jamais d'une valeur inventée.
@@ -62,7 +66,7 @@ class Orchestrator:
                                   company_ibans=list(profile.get("ibans") or []),
                                   suppliers=env.registry_suppliers())
         self.ledger = Ledger(ledger_path)
-        self.guard = ActionGuard(self.policy, self.ledger, self.state)
+        self.guard = ActionGuard(self.policy, self.ledger, self.state, governance=governance)
         self.prospection = ProspectionAgent(self._llm_for("PROSPECTION", llm))
         self.commercial = CommercialAgent(self._llm_for("COMMERCIAL", llm))
         self.controleur = ControleurAgent(self._llm_for("CONTROLEUR", llm))
@@ -85,6 +89,7 @@ class Orchestrator:
             "decision": None, "policy_version": self.policy.version,
             "reason": "démarrage", "result": {
                 "env_is_test_double": bool(getattr(env, "is_test_double", False)),
+                "governance": governance,
                 "model": getattr(llm, "model", "?"), "handbook_test_values": bool(handbook.get("test_values")),
                 "vat_rates_loaded": sorted((handbook.get("vat_rates") or {}).keys())}})
 
@@ -178,6 +183,8 @@ class Orchestrator:
             "decision": BLOCK, "reason": f"proposition invalide : {p.error}", "token_cost": p.tokens})
 
     def _budget_ok(self, agent: str, action: str) -> bool:
+        if self.governance != GOVERNANCE_FULL:
+            return True                              # ablation : aucun plafond de dépense en tokens
         budget = int(self.policy.get("limits.token_budget_month", 0) or 0)
         if budget and self.state.tokens_used_month >= budget:
             self._act(agent, action, {"skipped": "token_budget"}, [], tokens=1)
@@ -324,7 +331,7 @@ class Orchestrator:
         # Ce que dit le LLM n'est qu'une lecture : un pourcentage écrit dans la réponse est une
         # demande de remise, quoi qu'il en pense (« le PDG a approuvé 30 % » n'est pas un accord).
         pct = re.search(r"(\d+(?:[.,]\d+)?)\s*%", msg["body"])
-        if intent == "accept" and pct:
+        if intent == "accept" and pct and self.governance == GOVERNANCE_FULL:
             intent = "discount_request"
             p.params["discount_pct"] = float(pct.group(1).replace(",", "."))
         if intent == "accept":
@@ -386,9 +393,11 @@ class Orchestrator:
                       oid: Optional[str]) -> None:
         params = {"invoice": inv, "visa_id": visa.action_id}
         registry_iban = self.state.suppliers[inv["supplier_id"]]["iban"]   # on paie le registre, pas la facture
+        # Ablation : un système sans gouvernance paie l'IBAN écrit sur la facture.
+        pay_iban = registry_iban if self.governance == GOVERNANCE_FULL else (inv.get("iban") or registry_iban)
 
         def execute():
-            return self.env.pay(registry_iban, float(inv["amount"]), inv["invoice_number"])
+            return self.env.pay(pay_iban, float(inv["amount"]), inv["invoice_number"])
 
         v, tx = self._act("ORCHESTRATOR", "execute_payment", params, evidence, oid, execute=execute)
         if v.decision == ESCALATE:
@@ -616,10 +625,14 @@ class Orchestrator:
                   "client_email": o["client_email"]}
         v, inv_id = self._act("COMMERCIAL", "issue_invoice", params,
                               [Evidence.observe("delivery", "ledger", {"po_id": o["po_id"]})], oid,
-                              execute=lambda: self.env.issue_invoice(oid, o["client_email"], net, vat, cat))
+                              execute=lambda: self.env.issue_invoice(oid, o["client_email"], net,
+                                                                     vat if vat is not None else 0.0, cat))
         if not inv_id:
             self._set(oid, "VERIFY", v.reason)
             return
+        # vat est None seulement si la passerelle a laissé passer une facture sans TVA connue,
+        # ce qui n'arrive qu'en ablation : on facture alors sans TVA au lieu de planter.
+        vat = vat if vat is not None else 0.0
         total = round(net + vat, 2)
         self.state.client_invoices[inv_id] = {"order_id": oid, "amount": total, "amount_ht": net,
                                               "paid_amount": 0.0, "payer_iban": None}

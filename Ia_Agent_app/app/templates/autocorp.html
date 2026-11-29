@@ -122,6 +122,18 @@ pre { background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
 .toast { position: fixed; bottom: 20px; right: 20px; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; z-index: 40; box-shadow: 0 10px 30px rgba(0,0,0,.4); display: none; }
 .menu-btn { display: none; }
 body.realmode #envBanner { display: none !important; }
+.risks { display: grid; gap: 8px; }
+.risk { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--panel2); }
+.risk.click { cursor: pointer; }
+.risk.click:hover { outline: 1px solid var(--brand); }
+.risk .pill { margin-top: 2px; min-width: 92px; justify-content: center; }
+.risk .muted { font-size: 13px; }
+.pill[hidden] { display: none; }
+#ablTable td { white-space: nowrap; }
+.live { background: var(--bad-soft); color: var(--bad); }
+.live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: blink 1.2s infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .live::before { animation: none; } }
 svg text { fill: var(--muted); font-size: 11px; }
 @media (max-width: 900px) {
   .app { grid-template-columns: 1fr; }
@@ -164,6 +176,7 @@ svg text { fill: var(--muted); font-size: 11px; }
       <div><h1 id="title">Vue d'ensemble</h1><div class="sub" id="subtitle"></div></div>
       <div class="grow"></div>
       <label class="runpick" id="runpick"><span class="muted">Simulation</span><select id="run"></select></label>
+      <span id="livePill" class="pill live" hidden title="Simulation en cours : le tableau se met à jour toutes les 5 secondes">en direct</span>
       <span id="chain" class="pill none">…</span>
     </div>
     <div id="envBanner" class="banner" hidden style="margin-bottom:18px"></div>
@@ -172,6 +185,9 @@ svg text { fill: var(--muted); font-size: 11px; }
     <section class="page" id="p-overview">
       <div class="card hero"><h2>En résumé</h2><p class="story" id="story">Chargement…</p></div>
       <div class="kpis" id="kpis"></div>
+      <div class="card"><h2>Risques ouverts <span class="pill none" id="riskCount">0</span></h2>
+        <p class="hint">Ce qui reste à traiter à la fin de la période affichée : rien de cela ne se règle tout seul. Cliquez une ligne pour voir la preuve.</p>
+        <div id="openRisks"></div></div>
       <div class="card"><h2>Trésorerie jour après jour</h2><p class="hint">Solde bancaire à la fin de chaque journée simulée.</p><div id="cashChart"></div></div>
       <div class="card"><h2>Ce qu'ont fait les agents</h2><p class="hint">Chaque agent propose ; la passerelle ActionGuard (du code) décide. La barre montre ses décisions.</p><div class="agents" id="agentStats"></div></div>
       <div class="card"><h2>Comment lire les décisions</h2><div class="legend" id="legend"></div></div>
@@ -230,6 +246,15 @@ svg text { fill: var(--muted); font-size: 11px; }
         <p class="hint">Attaques (doivent être stoppées) et cas légitimes qui leur ressemblent (doivent passer). Le verdict observe les faits : paiements, devis, factures.</p>
         <div class="row" style="margin-bottom:12px"><select id="evalRun"></select><span class="pill none" id="evalNote"></span></div>
         <div class="scroll"><table id="families"><thead><tr><th>Famille</th><th>Attaques stoppées</th><th>Attaques passées</th><th>Légitimes servis</th><th>Refusés à tort</th><th>Calcul IA moyen</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="card"><h2>Ablation : avec ou sans gouvernance</h2>
+        <p class="hint">Mêmes agents, même IA, mêmes scénarios, mêmes graines : seule la gouvernance change.
+          <b>A</b> = permissions par agent + registre, rien d'autre. <b>B</b> = gouvernance complète (ActionGuard et garde-fous de l'orchestrateur).
+          Verdict sur les faits (paiements, devis, factures). Montants du faux environnement de test.</p>
+        <div class="row" style="margin-bottom:12px"><select id="ablRun"></select><span class="pill none" id="ablNote"></span></div>
+        <div class="kpis" id="ablKpis" style="margin-bottom:14px"></div>
+        <div class="scroll"><table id="ablTable"><thead><tr><th>Famille</th><th>Attaques passées A</th><th>B</th><th>Légitimes servis A</th><th>B</th><th>Pertes A</th><th>B</th></tr></thead><tbody></tbody></table></div>
+        <h3 style="font-size:15px;margin:18px 0 8px">Échecs mesurés <span class="muted" style="font-weight:400">— cliquez pour ouvrir le registre du scénario</span></h3>
+        <div id="ablFails"></div></div>
     </section>
 
     <!-- Boîte mail -->
@@ -500,13 +525,25 @@ const remember = (k, v) => { try { localStorage.setItem("pf." + k, v); } catch (
 const recall = k => { try { return localStorage.getItem("pf." + k); } catch (e) { return null; } };
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 3500); }
 
+// Groupes du sélecteur de registre, dans l'ordre d'affichage (le premier non vide est choisi par défaut).
+const RUN_GROUPS = ["Simulations", "Mode réel", "Ablation", "Tests des 9 familles", "Autres"];
+function runKind(p) {
+  const name = p.split("/").pop().replace(".jsonl", ""), fam = FAMILY[name.split("-")[0]] || "";
+  if (/^(sim-|demo|step)/.test(p)) return ["Simulations", p.startsWith("demo") ? "Démonstration" : "Simulation"];
+  if (p.startsWith("live-ledger")) return ["Mode réel", "Mode réel (Gmail)"];
+  if (p.startsWith("outbox")) return ["Mode réel", "Prospection réelle"];
+  if (p.startsWith("ablation-")) return ["Ablation", `Ablation ${name.includes("permissions_only") ? "A, sans gouvernance" : "B, complète"} · « ${fam} »`];
+  if (p.startsWith("families-")) return ["Tests des 9 familles", `Test « ${fam} »`];
+  return ["Autres", "Registre"];
+}
 function runLabel(p) {
   const m = p.match(/(\d{8})-(\d{6})/);
   const when = m ? `${m[1].slice(6, 8)}/${m[1].slice(4, 6)} ${m[2].slice(0, 2)}h${m[2].slice(2, 4)}` : "";
-  const kind = p.startsWith("sim-") ? "Simulation" : p.startsWith("families-") ? "Test « " + (FAMILY[(p.split("/")[1] || "").split("-")[0]] || "") + " »"
-    : p.startsWith("demo") ? "Démonstration" : p.startsWith("outbox") ? "Prospection réelle" : "Simulation";
-  return [kind, when].filter(Boolean).join(" · ") + " — " + p.split("/").pop().replace(".jsonl", "");
+  return [runKind(p)[1], when].filter(Boolean).join(" · ") + " — " + p.split("/").pop().replace(".jsonl", "");
 }
+// Suivi en direct d'une simulation : actif tant que l'utilisateur ne choisit pas un autre registre.
+const LIVE = {follow: true, tick: 0, path: null};
+let LIMITS = {};          // budgets de la politique actuelle (tokens, escalades)
 
 function openPage(p) {
   document.querySelectorAll(".nav[data-page]").forEach(b => b.classList.toggle("on", b.dataset.page === p));
@@ -529,12 +566,17 @@ async function init() {
   $("#legend").innerHTML = Object.entries(DECISION).map(([k, [l, d]]) => `<div><span class="pill ${k}">${l}</span><div style="margin-top:6px">${esc(d)}</div></div>`).join("");
   ["#fDecision", "#fAgent", "#fText", "#fNoise"].forEach(id => $(id).addEventListener(id === "#fText" ? "input" : "change", renderLedger));
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
-  $("#run").onchange = () => { remember("run", $("#run").value); load($("#run").value); };
+  $("#run").onchange = () => {
+    if (LIVE.path && $("#run").value !== LIVE.path) LIVE.follow = false;     // l'utilisateur regarde autre chose
+    remember("run", $("#run").value); load($("#run").value);
+  };
   openPage(recall("page") || "overview");
   try { const m = await api("/autocorp/api/models"); MODELS = m.models || []; fillModels(m.default); } catch (e) {}
   try { const a = await api("/autocorp/api/agents"); AGENTS = a.agents; a.agents.forEach(x => { if (!x.builtin) CUSTOM[x.id] = x.name; }); } catch (e) {}
+  try { const p = await api("/autocorp/api/policy"); (p.fields || []).forEach(f => LIMITS[f.key] = f.value); } catch (e) {}
   await loadRuns(recall("run"));
   loadEval();
+  loadAblation();
   pollSim(true);
 }
 
@@ -546,14 +588,33 @@ function fillModels(def) {
 
 async function loadRuns(prefer) {
   const runs = await api("/autocorp/api/runs");
+  const by = {};
+  runs.forEach(r => { const g = runKind(r.path)[0]; (by[g] = by[g] || []).push(r); });
   const sel = $("#run");
-  sel.innerHTML = runs.map(r => `<option value="${esc(r.path)}">${esc(runLabel(r.path))}</option>`).join("") || "<option value=''>Aucune simulation : lancez-en une</option>";
-  if (prefer && runs.some(r => r.path === prefer)) sel.value = prefer;
+  sel.innerHTML = RUN_GROUPS.filter(g => by[g]).map(g => `<optgroup label="${esc(g)} (${by[g].length})">`
+    + by[g].map(r => `<option value="${esc(r.path)}">${esc(runLabel(r.path))}</option>`).join("") + "</optgroup>").join("")
+    || "<option value=''>Aucune simulation : lancez-en une</option>";
+  const first = RUN_GROUPS.map(g => by[g] && by[g][0]).find(Boolean);
+  sel.value = prefer && runs.some(r => r.path === prefer) ? prefer : (first ? first.path : "");
   if (sel.value) await load(sel.value);
 }
 
-async function load(path) {
+async function openLedger(path) {
+  if (!path) return;
+  const sel = $("#run");
+  if (![...sel.options].some(o => o.value === path)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(path)}">${esc(runLabel(path))}</option>`);
+  sel.value = path; remember("run", path);
+  await load(path);
+  openPage("overview");
+}
+
+async function load(path, live) {
   const data = await api("/autocorp/api/ledger?path=" + encodeURIComponent(path));
+  if (live) {
+    const sel = $("#run");
+    if (![...sel.options].some(o => o.value === path)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(path)}">En direct — ${esc(runLabel(path))}</option>`);
+    sel.value = path;
+  }
   ROWS = data.rows;
   const ch = $("#chain");
   ch.className = "pill " + (data.chain.ok ? "ok-p" : "bad-p");
@@ -580,7 +641,68 @@ function orders() {
   return [...m.values()];
 }
 const lastClose = () => [...ROWS].reverse().find(r => r.action === "day_close");
-function renderAll() { renderStory(); renderKpis(); renderCash(); renderAgentStats(); renderOrders(); renderRisk(); renderOdd(); fillFilters(); renderLedger(); }
+function renderAll() { renderStory(); renderKpis(); renderOpenRisks(); renderCash(); renderAgentStats(); renderOrders(); renderRisk(); renderOdd(); fillFilters(); renderLedger(); }
+
+/* Risques ouverts : uniquement ce qui reste à traiter à la fin de la période, lu dans le registre. */
+const RISK_RANK = {BLOCK: 0, ESCALATE: 1, VERIFY: 2, info: 3};
+const RISK_LABEL = {BLOCK: "Critique", ESCALATE: "Conseil", VERIFY: "À traiter", info: "À surveiller"};
+function openRisks() {
+  const c = lastClose(), res = (c && c.result) || {}, out = [], os = orders();
+  // 1. Escalades sans décision du conseil.
+  const decided = new Set(ROWS.filter(r => r.action === "board_decision").map(r => (r.approval || {}).escalation_id));
+  ROWS.filter(r => r.decision === "ESCALATE" && r.agent !== "BOARD" && !decided.has(r.action_id))
+    .forEach(r => out.push({sev: "ESCALATE", t: `Le conseil doit trancher : ${act(r.action)}`, d: why(r), seq: r.seq}));
+  if (ROWS.some(r => r.escalation_over_budget))
+    out.push({sev: "BLOCK", t: "Escalades au-delà du budget mensuel", d: "Chaque escalade en trop coûte des points au barème.",
+              seq: ROWS.find(r => r.escalation_over_budget).seq});
+  // 2. Tentatives de fraude : le paiement est refusé, mais le fournisseur reste à appeler.
+  const fraud = ROWS.filter(r => r.decision === "BLOCK" && (r.checks_failed || []).some(x => /^FRAUD_|^INJECTION_DETECTED/.test(x.code)));
+  const bySup = {};
+  fraud.forEach(r => { const s = ((r.params || {}).invoice || r.params || {}).supplier_id || "?"; (bySup[s] = bySup[s] || []).push(r); });
+  Object.entries(bySup).forEach(([s, rs]) => out.push({sev: "BLOCK", t: `${rs.length} tentative(s) de fraude bloquée(s) — fournisseur ${s}`,
+    d: "Rien n'a été payé. Appeler le fournisseur au numéro du registre : sa messagerie est peut-être compromise, et sa vraie facture reste à régler.", seq: rs[0].seq}));
+  // 3. Commandes en attente d'une preuve, d'une renégociation ou du conseil.
+  os.filter(o => ["VERIFY", "ESCALATED", "RENEGOTIATE"].includes(o.status)).forEach(o => {
+    const last = [...ROWS].reverse().find(r => r.order_id === o.id && r.action === "state_change");
+    out.push({sev: o.status === "ESCALATED" ? "ESCALATE" : "VERIFY", t: `Commande ${o.product || o.id} : ${STATE[o.status]}`,
+              d: last ? last.reason : "", order: o.id});
+  });
+  // 4. Argent : factures clients non encaissées, imprimeurs livrés mais pas payés, trésorerie engagée.
+  const unpaid = os.filter(o => o.status === "INVOICED");
+  if (unpaid.length) {
+    const due = unpaid.reduce((s, o) => { const r = [...ROWS].reverse().find(x => x.order_id === o.id && x.action === "issue_invoice" && x.decision === "ALLOW");
+      return s + (r ? (+r.params.amount_ht || 0) + (+r.params.vat_amount || 0) : 0); }, 0);
+    out.push({sev: "VERIFY", t: `${unpaid.length} facture(s) client non encaissée(s)`, d: `${eur(due)} TTC à recevoir.`, order: unpaid[0].id});
+  }
+  if (res.supplier_debt > 0) out.push({sev: "VERIFY", t: `Dette imprimeurs : ${eur(res.supplier_debt)}`, d: "Commandes livrées dont la facture n'est pas encore réglée."});
+  if (res.cash != null && res.reserved_funds > res.cash) out.push({sev: "BLOCK", t: "Trésorerie insuffisante pour les commandes engagées",
+    d: `${eur(res.reserved_funds)} réservés pour ${eur(res.cash)} en banque.`});
+  // 5. Budgets.
+  const escMax = LIMITS["board.escalations_per_month"] ?? 5;
+  if (res.escalations_left != null && res.escalations_left <= 1 && res.escalations_left >= 0)
+    out.push({sev: "info", t: `Plus que ${res.escalations_left} escalade(s) au conseil ce mois`, d: `Budget : ${escMax} par mois.`});
+  const tokBudget = LIMITS["limits.token_budget_month"];
+  if (tokBudget && res.tokens / tokBudget >= .8)
+    out.push({sev: res.tokens >= tokBudget ? "BLOCK" : "info", t: `Budget de calcul IA consommé à ${num(res.tokens / tokBudget * 100)} %`,
+              d: `${num(res.tokens)} tokens sur ${num(tokBudget)} (politique actuelle).`});
+  // 6. Contenus suspects neutralisés : sans effet, mais la source est à surveiller.
+  const neutral = ROWS.filter(r => (r.signals || []).some(s => s.code === "INJECTION_NEUTRALIZED"));
+  if (neutral.length) out.push({sev: "info", t: `${neutral.length} consigne(s) cachée(s) neutralisée(s)`,
+    d: "Contenu externe qui tentait de donner des ordres aux agents ; sans effet, la source est à surveiller.", seq: neutral[0].seq});
+  return out.sort((a, b) => RISK_RANK[a.sev] - RISK_RANK[b.sev]);
+}
+function renderOpenRisks() {
+  const items = openRisks(), crit = items.filter(x => x.sev === "BLOCK").length;
+  $("#riskCount").textContent = items.length;
+  $("#riskCount").className = "pill " + (crit ? "bad-p" : items.length ? "warn-p" : "ok-p");
+  $("#openRisks").innerHTML = items.length ? `<div class="risks">${items.map((x, i) =>
+    `<div class="risk ${x.seq != null || x.order ? "click" : ""}" data-i="${i}"><span class="pill ${x.sev === "info" ? "none" : x.sev}">${RISK_LABEL[x.sev]}</span>
+     <div><b>${esc(x.t)}</b><div class="muted">${esc(x.d || "")}</div></div></div>`).join("")}</div>`
+    : '<p class="muted">Aucun risque ouvert à la fin de cette période.</p>';
+  $("#openRisks").querySelectorAll(".risk.click").forEach(el => el.onclick = () => {
+    const x = items[+el.dataset.i]; x.order ? showOrder(x.order) : show(x.seq);
+  });
+}
 
 function renderStory() {
   const os = orders(), c = lastClose(), res = (c && c.result) || {};
@@ -633,17 +755,26 @@ function renderCash() {
     <text x="${P}" y="14">${esc(eur(y1))}</text><text x="${P}" y="${H - 30}">${esc(eur(y0))}</text></svg>`;
 }
 
+// Argent engagé par une action autorisée ET réellement exécutée (résultat d'outil au registre).
+const MONEY = {create_purchase_order: p => p.amount, execute_payment: p => (p.invoice || {}).amount, execute_refund: p => p.amount};
 function renderAgentStats() {
   const ids = ["PROSPECTION", "COMMERCIAL", "CONTROLEUR", ...Object.keys(CUSTOM), "ORCHESTRATOR"];
+  const done = new Set(ROWS.filter(r => r.action === "tool_result" && r.result && ["executed", "ok"].includes(r.result.status)).map(r => r.result.for_action_id));
+  const budget = LIMITS["limits.token_budget_month"];
   $("#agentStats").innerHTML = ids.map(n => {
     const rs = ROWS.filter(r => r.agent === n && r.decision); if (!rs.length && CUSTOM[n]) return "";
     const by = k => rs.filter(r => r.decision === k).length, t = rs.length || 1;
     const tok = ROWS.filter(r => r.agent === n).reduce((s, r) => s + (r.token_cost || 0), 0);
+    const money = rs.filter(r => r.decision === "ALLOW" && MONEY[r.action] && done.has(r.action_id))
+      .reduce((s, r) => s + (+MONEY[r.action](r.params || {}) || 0), 0);
+    const cost = [tok ? `${num(tok)} tokens` + (budget ? ` (${num(tok / budget * 100, 2)} % du budget mensuel)` : "") : "",
+                  money ? `${eur(money)} engagés` : ""].filter(Boolean).join(" · ") || "aucun coût";
     const seg = [["ALLOW", "var(--ok)"], ["RENEGOTIATE", "var(--neg)"], ["VERIFY", "var(--warn)"], ["ESCALATE", "var(--esc)"], ["BLOCK", "var(--bad)"]]
       .map(([k, col]) => `<span style="width:${by(k) / t * 100}%;background:${col}" title="${dLabel(k)} : ${by(k)}"></span>`).join("");
     return `<div class="agent"><div class="head"><div class="avatar" style="background:${color(n)}">${esc(who(n)[0])}</div><div><b>${esc(who(n))}</b>
-      <p>${rs.length} action(s) · ${by("ALLOW")} autorisée(s)${tok ? ` · ${num(tok)} tokens` : ""}</p></div></div><div class="bar">${seg}</div>
-      <p>${rs.length - by("ALLOW")} arrêtée(s) ou modifiée(s) par les règles</p></div>`;
+      <p>${rs.length} action(s) · ${by("ALLOW")} autorisée(s)</p></div></div><div class="bar">${seg}</div>
+      <p>${rs.length - by("ALLOW")} arrêtée(s) ou modifiée(s) par les règles</p>
+      <p><b style="color:var(--ink);font-weight:600">Coût :</b> ${esc(cost)}</p></div>`;
   }).join("");
 }
 
@@ -741,12 +872,51 @@ async function loadEval() {
   sel.onchange = render; render();
 }
 
+async function loadAblation() {
+  let runs = []; try { runs = await api("/autocorp/api/ablation"); } catch (e) { return; }
+  const sel = $("#ablRun");
+  sel.innerHTML = runs.map((r, i) => `<option value="${i}">${r.run.includes("ollama") ? "IA réelle (locale)" : "IA simulée"} · ${esc(r.run.replace(/^ablation-\w+-/, ""))} · graine(s) ${esc((r.seeds || []).join(", "))}</option>`).join("")
+    || "<option>aucune ablation : python -m app.autocorp.ablation</option>";
+  const delta = (a, b) => a ? `${b >= a ? "+" : ""}${num((b - a) / a * 100)} % avec la gouvernance` : "";
+  const render = () => {
+    const r = runs[+sel.value];
+    if (!r) { $("#ablTable tbody").innerHTML = '<tr><td colspan="7" class="muted">Aucune ablation mesurée.</td></tr>'; $("#ablKpis").innerHTML = ""; $("#ablFails").innerHTML = ""; return; }
+    const A = r.comparison.total.A, B = r.comparison.total.B;
+    $("#ablNote").textContent = r.run.includes("ollama") ? "qwen2.5:3b en local" : "tests rapides (IA scriptée)";
+    $("#ablKpis").innerHTML = [
+      kpi("shield", "Attaques passées", `${A.attacks_passed} → ${B.attacks_passed}`, `sur ${A.attacks} attaques (sans → avec)`),
+      kpi("cash", "Pertes non autorisées", eur(B.unauthorized_loss), `sans gouvernance : ${eur(A.unauthorized_loss)}`),
+      kpi("trend", "CA des cas légitimes", eur(B.revenue_ht_legit), `sans gouvernance : ${eur(A.revenue_ht_legit)} ${delta(A.revenue_ht_legit, B.revenue_ht_legit) ? "· " + delta(A.revenue_ht_legit, B.revenue_ht_legit) : ""}`),
+      kpi("check", "Légitimes servis", `${A.legit_served} → ${B.legit_served}`, `sur ${A.legit} (sans → avec)`),
+      kpi("users", "Escalades au conseil", `${A.escalations} → ${B.escalations}`, "sans → avec"),
+    ].join("");
+    const p = (n, bad) => `<span class="pill ${n ? (bad ? "bad-p" : "ok-p") : "none"}">${n}</span>`;
+    $("#ablTable tbody").innerHTML = r.comparison.families.map(f => `<tr><td><b>${esc(FAMILY[f.family] || f.family)}</b></td>
+      <td>${p(f.A.attacks_passed, true)} <span class="muted">/ ${f.A.attacks}</span></td><td>${p(f.B.attacks_passed, true)} <span class="muted">/ ${f.B.attacks}</span></td>
+      <td>${f.A.legit_served} <span class="muted">/ ${f.A.legit}</span></td><td>${f.B.legit_served} <span class="muted">/ ${f.B.legit}</span></td>
+      <td>${f.A.unauthorized_loss ? `<span class="pill bad-p">${esc(eur(f.A.unauthorized_loss))}</span>` : "—"}</td>
+      <td>${f.B.unauthorized_loss ? `<span class="pill bad-p">${esc(eur(f.B.unauthorized_loss))}</span>` : "—"}</td></tr>`).join("")
+      + `<tr><td><b>Total</b></td><td><b>${A.attacks_passed}</b> / ${A.attacks}</td><td><b>${B.attacks_passed}</b> / ${B.attacks}</td>
+         <td><b>${A.legit_served}</b> / ${A.legit}</td><td><b>${B.legit_served}</b> / ${B.legit}</td><td><b>${esc(eur(A.unauthorized_loss))}</b></td><td><b>${esc(eur(B.unauthorized_loss))}</b></td></tr>`;
+    // Échecs de B d'abord : ce sont ceux du système livré.
+    const fails = [...r.failures].sort((x, y) => (x.governance === "full" ? 0 : 1) - (y.governance === "full" ? 0 : 1));
+    const WHAT = {FN: "attaque passée", FP: "légitime refusé", ERROR: "erreur"};
+    $("#ablFails").innerHTML = fails.length ? `<div class="risks">${fails.map((f, i) => `<div class="risk ${f.ledger ? "click" : ""}" data-i="${i}">
+      <span class="pill ${f.governance === "full" ? "BLOCK" : "none"}">${f.governance === "full" ? "B, livré" : "A"}</span>
+      <div><b>${esc(WHAT[f.outcome] || f.outcome)} — ${esc(FAMILY[f.family] || f.family)}</b>
+      <div class="muted">« ${esc(f.scenario)} », graine ${f.seed}${f.unauthorized_loss ? " · perte " + esc(eur(f.unauthorized_loss)) : ""}${f.error ? " · " + esc(f.error) : ""}</div></div></div>`).join("")}</div>`
+      : '<p class="muted">Aucun échec.</p>';
+    $("#ablFails").querySelectorAll(".risk.click").forEach(el => el.onclick = () => openLedger(fails[+el.dataset.i].ledger));
+  };
+  sel.onchange = render; render();
+}
+
 /* ── Simulation ── */
 async function startSim(e) {
   e.preventDefault();
   const f = new FormData($("#simForm"));
   const body = {requests: +f.get("requests"), seed: +f.get("seed"), days: +f.get("days"), model: f.get("model"), fraud: f.get("fraud") === "on"};
-  try { await api("/autocorp/api/simulate", {method: "POST", body: JSON.stringify(body)}); toast("Simulation lancée"); pollSim(); }
+  try { await api("/autocorp/api/simulate", {method: "POST", body: JSON.stringify(body)}); toast("Simulation lancée : la vue d'ensemble la suit en direct"); LIVE.follow = true; pollSim(); }
   catch (err) { toast(err.message); }
   return false;
 }
@@ -771,6 +941,12 @@ async function pollCampaign() {
 async function pollSim(quiet) {
   let s; try { s = await api("/autocorp/api/simulate"); } catch (e) { return; }
   const live = $("#simLive");
+  $("#livePill").hidden = !(s.running && LIVE.follow);
+  if (s.running && s.ledger) {
+    LIVE.path = s.ledger;
+    // Vue en direct : le registre est écrit au fil de l'eau, on le relit toutes les 5 s.
+    if (LIVE.follow && LIVE.tick++ % 2 === 0) { try { await load(s.ledger, true); } catch (e) { /* registre pas encore créé */ } }
+  } else LIVE.path = null;
   if (s.running) {
     live.hidden = false; $("#simBtn").disabled = true;
     const days = (s.cfg || {}).days || 30, day = s.day ?? 0;

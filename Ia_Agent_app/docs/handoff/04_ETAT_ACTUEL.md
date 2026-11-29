@@ -29,7 +29,8 @@ Le dossier `../Claude outputs/` (hors projet) n'est volontairement pas versionn�
 
 ## Tests
 
-**180 tests passent** (`python -m pytest -p no:cacheprovider`, ~15 s) — vérifié juste avant la rédaction.
+**184 tests passent** (`python -m pytest -p no:cacheprovider`) — 180 au 29/11 04h30, + 4 tests d'ablation
+(`tests/test_ablation.py`) le 29/11 matin, vérifié.
 
 ## Serveur
 

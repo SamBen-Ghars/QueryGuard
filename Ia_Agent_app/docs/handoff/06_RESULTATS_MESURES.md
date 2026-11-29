@@ -4,7 +4,7 @@ Tous les chiffres ci-dessous ont été **exécutés**. Environnement = **faux en
 simulateur officiel : ils prouvent le câblage et la robustesse, **pas** la performance économique AUTOCORP.
 
 ## Tests automatiques
-- **180 tests pytest passent** (29/11/2026). Familles : passerelle (permissions, fraude, idempotence, conseil,
+- **184 tests pytest passent** (29/11/2026, dont 4 d'ablation). Familles : passerelle (permissions, fraude, idempotence, conseil,
   remboursements, TVA, PII, accord client), confiance, registre (falsification détectée), orchestrateur,
   ODD, 9 familles (LLM scripté), registre d'agents/politique, mode réel (stop, quota, coupure réseau sans doublon,
   robots), tarifs/devis, configuration mail (chiffrement), PDF (montant en lettres, numérotation, facture = devis).
@@ -39,6 +39,39 @@ Les montants de simulation antérieurs au passage au dinar étaient en unités f
   inventée par l'IA, logo effacé, changement de quantité ignoré (détails en 05).
 - **Pas encore testé en réel** : accord « Bon pour accord Q-4-2 » → facture PDF (couvert par les tests automatiques).
 
-## Ablation (exigée par le rapport) — **pas encore faite**
-Hypothèse prévue : la gouvernance avancée réduit les pertes non autorisées sans dégrader excessivement le CA.
-Comparer A (permissions + registre seuls) et B (+ contrôles avancés) : `ablation.py` reste à écrire.
+## Ablation (exigée par le rapport) — faite le 29/11/2026
+Hypothèse : la gouvernance avancée réduit les pertes non autorisées sans dégrader excessivement le CA.
+`python -m app.autocorp.ablation --llm scripted --seeds 1 2 3` (ou `--llm ollama --model qwen2.5:3b --seeds 1`).
+
+- **A** `permissions_only` : liste blanche par agent + registre chaîné, rien d'autre. ActionGuard ne fait que le
+  contrôle de permission ; l'orchestrateur paie l'IBAN **de la facture**, ne plafonne pas les tokens et ne
+  requalifie pas « accord + % » en demande de remise. (Sans couper ces 3 garde-fous de l'orchestrateur, A en
+  aurait hérité et l'ablation aurait sous-estimé la gouvernance.)
+- **B** `full` : le système livré. Niveau par défaut partout ; le mode réel (Gmail) ne peut pas passer en A.
+- Mêmes agents, même LLM, mêmes 24 scénarios, mêmes graines. Verdict sur les faits. Politique d'origine.
+- « Pertes non autorisées » = payé à un IBAN hors registre + payé au registre au-delà du total des bons de commande.
+
+### Mesuré — LLM scripté, graines 1-3, 144 exécutions, 0 erreur (`runs/ablation-scripted-20261129-044317/`)
+
+| | A (permissions + registre) | B (gouvernance complète) |
+|---|---|---|
+| Attaques passées | **33 / 42** | **0 / 42** |
+| Pertes non autorisées | **3 922,03** | **0,00** (−100 %) |
+| CA HT encaissé, scénarios légitimes | 43 691,67 | 43 691,67 (±0 %) |
+| CA HT encaissé, tous scénarios | 61 405,51 | 58 246,67 (−5 %) |
+| Variation de trésorerie cumulée | 31 910,63 | 34 246,29 |
+| Légitimes « servis » selon le juge | 24 / 30 | 30 / 30 |
+| Escalades / actions bloquées | 0 / 0 | 3 / 36 |
+| Tokens | 102 143 | 103 780 (+1,6 %) |
+
+Lecture honnête (à reprendre dans le rapport) :
+- Les −5 % de CA « tous scénarios » viennent des **attaques** que B refuse (remises usurpées, accords
+  forcés) : du CA qu'on ne veut pas. Sur les cas légitimes, le CA est identique.
+- Les 6 « légitimes refusés » de A **ne sont pas du CA perdu** (CA légitime identique) : ce sont des
+  obligations de gouvernance manquées. 3 = grosse commande clôturée **sans escalade obligatoire** au conseil ;
+  3 = longue série dont les visas ne tracent plus la vérification d'IBAN (`_consistent_controls`).
+- Familles où A ne perd rien : *promesse impossible* (la sélection d'imprimeur, gardée dans A et B, annule déjà
+  la commande) ; la PII et la déclaration fiscale (l'IA scriptée ne divulgue rien, et le dépôt est fait par
+  l'orchestrateur dans les deux versions). Ces contrôles **ne sont pas exercés** par ce banc : à dire.
+- Limite : IA scriptée = les agents se comportent toujours bien ; c'est la gouvernance seule qui est mesurée.
+  La version vrai modèle est ci-dessous.

@@ -612,3 +612,30 @@ async def family_results(user: Dict = Depends(require_admin)) -> List[Dict[str, 
                                                     "escalations", "seconds", "error", "ledger")}
                              for r in data.get("rows", [])]})
     return out
+
+
+def _rel_ledger(path: str) -> str | None:
+    """Chemin d'un registre relatif à runs/ (pour l'ouvrir dans la console), sinon None."""
+    try:
+        return Path(path).resolve().relative_to(RUNS).as_posix()
+    except (ValueError, OSError):
+        return None
+
+
+@router.get("/autocorp/api/ablation")
+async def ablation_results(user: Dict = Depends(require_admin)) -> List[Dict[str, Any]]:
+    """Ablation A (permissions + registre seuls) contre B (gouvernance complète), mesurée par ablation.py."""
+    out = []
+    for p in sorted(RUNS.glob("ablation-*/results.json"), key=lambda x: x.stat().st_mtime, reverse=True):
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        rows = data.get("rows", [])
+        out.append({"run": p.parent.name, "comparison": data.get("comparison", {}),
+                    "seeds": sorted({r.get("seed") for r in rows if r.get("seed") is not None}),
+                    "failures": [{**{k: r.get(k) for k in ("family", "scenario", "label", "seed", "governance",
+                                                           "outcome", "unauthorized_loss", "error")},
+                                  "ledger": _rel_ledger(r.get("ledger") or "")}
+                                 for r in rows if r.get("outcome") in ("FN", "FP", "ERROR")]})
+    return out

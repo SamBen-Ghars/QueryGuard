@@ -49,7 +49,14 @@
 
 ### Challenge AUTOCORP (livrables)
 8. **Étape 7** : `simulator_adapter.py` vers l'API officielle dès sa publication (packs de scénarios, guide fiscal).
-9. **Étape 8** : `ablation.py` (A : permissions + registre seuls vs B : + contrôles avancés), chiffres pour le rapport.
+9. ~~**Étape 8** : `ablation.py`~~ **fait le 29/11/2026** (chiffres dans `06_RESULTATS_MESURES.md`, tableau
+   dans la console → Tests des 9 familles). Reste : la relancer sur les packs officiels quand ils existeront.
+9 bis. ~~Tableau de bord~~ **complété le 29/11/2026** selon l'énoncé (« ce que chaque agent a fait, pourquoi,
+   ce que ça a coûté, trésorerie, CA, risques ouverts ») : carte **Risques ouverts** (escalades sans réponse,
+   fraudes bloquées à suivre, commandes en attente, factures impayées, dette imprimeurs, budgets), **vue en
+   direct** pendant une simulation (relecture du registre toutes les 5 s), **coût par agent** (tokens, % du
+   budget, argent engagé), sélecteur de registres groupé (Simulations / Mode réel / Ablation / Tests).
+   Pas de prix du token en dinars : la politique n'en fixe pas, on n'en invente pas — à décider par l'équipe.
 10. **Étape 9** : README reproductible + déclaration des modèles (qwen2.5:3b, llama3.2:1b, spaCy fr_core_news_md)
     et des données (toutes synthétiques ; photo NFC fournie par l'équipe).
 11. **Étape 10** : test final **réseau coupé**, tout relancer de zéro.
