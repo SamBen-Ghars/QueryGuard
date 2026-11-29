@@ -860,7 +860,8 @@ async function checkOllamaStatus() {
             dot.style.background = '#10b981';
             txt.textContent = 'Ollama actif — modèles locaux disponibles';
             txt.style.color = '#6ee7b7';
-            dlLink.style.display = 'none';
+            if (dlLink) dlLink.style.display = 'none';
+            document.getElementById('ollama-install-btn').style.display = 'none';
             installedModels = (res.models || []).map(m => m.name || m);
             cnt.textContent = installedModels.length + ' modèle(s) installé(s)';
         } else {
