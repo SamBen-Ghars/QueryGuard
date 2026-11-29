@@ -82,7 +82,8 @@ outbound_actions:
   - send_quote
 
 pricing:
-  min_margin_pct: 25            # marge minimale sur prix de vente HT
+  min_margin_pct: 25            # marge minimale sur prix de vente HT net
+  target_margin_pct: 35         # marge visée pour le premier devis
   max_discount_pct: 10          # au-delà : conseil requis
   deposit_pct: 30               # acompte demandé à l'acceptation
 
