@@ -44,3 +44,4 @@ loguru
 # AUTOCORP
 pyyaml
 pytest
+fpdf2          # devis et factures PDF (app/autocorp/documents.py)
